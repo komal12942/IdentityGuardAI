@@ -1,0 +1,318 @@
+
+from datetime import datetime, timezone
+from sqlalchemy.orm import Session
+
+from app.database.models import (
+    Document,
+    Screening,
+    OCRResult,
+    FaceVerification,
+    RiskAssessment
+)
+
+
+# SAVE DOCUMENT METADATA
+
+def create_document(
+    db: Session,
+    user_id: int,
+    file_name: str,
+    file_type: str,
+    file_size: int,
+    document_type: str = None
+):
+    document = Document(
+        user_id=user_id,
+        file_name=file_name,
+        file_type=file_type,
+        file_size=file_size,
+        document_type=document_type
+    )
+
+    db.add(document)
+    db.commit()
+    db.refresh(document)
+
+    return document
+
+
+# GET USER DOCUMENTS
+
+def get_user_documents(db: Session, user_id: int):
+    return (
+        db.query(Document)
+        .filter(Document.user_id == user_id)
+        .order_by(Document.uploaded_at.desc())
+        .all()
+    )
+
+
+# CREATE SCREENING RECORD
+
+def create_screening(
+    db: Session,
+    user_id: int,
+    screening_type: str,
+    document_id: int = None
+):
+    if document_id is not None:
+        document = (
+            db.query(Document)
+            .filter(
+                Document.id == document_id,
+                Document.user_id == user_id
+            )
+            .first()
+        )
+
+        if document is None:
+            raise ValueError("Document not found")
+
+    screening = Screening(
+        user_id=user_id,
+        document_id=document_id,
+        screening_type=screening_type,
+        status="Pending"
+    )
+
+    db.add(screening)
+    db.commit()
+    db.refresh(screening)
+
+    return screening
+
+
+# GET INDIVIDUAL SCREENING
+
+def get_screening(
+    db: Session,
+    screening_id: int,
+    user_id: int
+):
+    return (
+        db.query(Screening)
+        .filter(
+            Screening.id == screening_id,
+            Screening.user_id == user_id
+        )
+        .first()
+    )
+
+
+# GET SCREENING HISTORY
+
+def get_screening_history(
+    db: Session,
+    user_id: int,
+    limit: int = 100
+):
+    return (
+        db.query(Screening)
+        .filter(Screening.user_id == user_id)
+        .order_by(Screening.created_at.desc())
+        .limit(max(1, min(limit, 100)))
+        .all()
+    )
+
+
+# UPDATE SCREENING RESULT
+
+def update_screening(
+    db: Session,
+    screening_id: int,
+    user_id: int,
+    status: str,
+    result: str = None,
+    risk_score: float = None,
+    remarks: str = None
+):
+    screening = get_screening(
+        db,
+        screening_id,
+        user_id
+    )
+
+    if screening is None:
+        raise ValueError("Screening not found")
+
+    screening.status = status
+    screening.result = result
+    screening.risk_score = risk_score
+    screening.remarks = remarks
+
+    if status in ["Completed", "Failed"]:
+        screening.completed_at = datetime.now(
+            timezone.utc
+        )
+
+    db.commit()
+    db.refresh(screening)
+
+    return screening
+
+
+# SAVE OCR RESULTS
+
+def save_ocr_result(
+    db: Session,
+    screening_id: int,
+    user_id: int,
+    extracted_text: str = None,
+    extracted_fields: dict = None,
+    confidence_score: float = None
+):
+    if get_screening(db, screening_id, user_id) is None:
+        raise ValueError("Screening not found")
+
+    ocr = OCRResult(
+        screening_id=screening_id,
+        extracted_text=extracted_text,
+        extracted_fields=extracted_fields,
+        confidence_score=confidence_score
+    )
+
+    db.add(ocr)
+    db.commit()
+    db.refresh(ocr)
+
+    return ocr
+
+
+# SAVE FACE VERIFICATION RESULTS
+
+def save_face_verification(
+    db: Session,
+    screening_id: int,
+    user_id: int,
+    similarity_score: float = None,
+    is_match: bool = None,
+    liveness_detected: bool = None,
+    remarks: str = None
+):
+    if get_screening(db, screening_id, user_id) is None:
+        raise ValueError("Screening not found")
+
+    face = FaceVerification(
+        screening_id=screening_id,
+        similarity_score=similarity_score,
+        is_match=is_match,
+        liveness_detected=liveness_detected,
+        remarks=remarks
+    )
+
+    db.add(face)
+    db.commit()
+    db.refresh(face)
+
+    return face
+
+
+# SAVE RISK ASSESSMENT
+
+def save_risk_assessment(
+    db: Session,
+    screening_id: int,
+    user_id: int,
+    risk_score: float = None,
+    risk_level: str = None,
+    document_authenticity: float = None,
+    tampering_detected: bool = None,
+    fraud_indicators: list = None,
+    findings: str = None,
+    recommendation: str = None
+):
+    if get_screening(db, screening_id, user_id) is None:
+        raise ValueError("Screening not found")
+
+    risk = RiskAssessment(
+        screening_id=screening_id,
+        risk_score=risk_score,
+        risk_level=risk_level,
+        document_authenticity=document_authenticity,
+        tampering_detected=tampering_detected,
+        fraud_indicators=fraud_indicators,
+        findings=findings,
+        recommendation=recommendation
+    )
+
+    db.add(risk)
+    db.commit()
+    db.refresh(risk)
+
+    return risk
+
+
+# GET COMPLETE SCREENING RESULTS
+
+def get_screening_results(
+    db: Session,
+    screening_id: int,
+    user_id: int
+):
+    screening = get_screening(
+        db,
+        screening_id,
+        user_id
+    )
+
+    if screening is None:
+        return None
+
+    return {
+        "screening": screening,
+
+        "ocr_results": db.query(OCRResult).filter(
+            OCRResult.screening_id == screening_id
+        ).all(),
+
+        "face_verifications": db.query(
+            FaceVerification
+        ).filter(
+            FaceVerification.screening_id == screening_id
+        ).all(),
+
+        "risk_assessments": db.query(
+            RiskAssessment
+        ).filter(
+            RiskAssessment.screening_id == screening_id
+        ).all()
+    }
+
+
+# DELETE SCREENING AND ASSOCIATED RESULTS
+
+def delete_screening(
+    db: Session,
+    screening_id: int,
+    user_id: int
+):
+    screening = get_screening(
+        db,
+        screening_id,
+        user_id
+    )
+
+    if screening is None:
+        return False
+
+    try:
+        db.query(OCRResult).filter(
+            OCRResult.screening_id == screening_id
+        ).delete()
+
+        db.query(FaceVerification).filter(
+            FaceVerification.screening_id == screening_id
+        ).delete()
+
+        db.query(RiskAssessment).filter(
+            RiskAssessment.screening_id == screening_id
+        ).delete()
+
+        db.delete(screening)
+        db.commit()
+
+        return True
+
+    except Exception:
+        db.rollback()
+        raise
