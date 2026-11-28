@@ -1,4 +1,3 @@
-
 fastapi
 uvicorn[standard]
 python-multipart
@@ -8,4 +7,8 @@ numpy
 Pillow
 opencv-python
 pytesseract
-sqlalchemy
+SQLAlchemy
+PyJWT
+pwdlib[argon2]
+email-validator
+httpx2
