@@ -1,0 +1,185 @@
+{
+  "architecture": "mobilenet_v2",
+  "backbone_frozen": true,
+  "checkpoint_sha256": "93ea39fb4b6b34860d7024a1fd3de7a27f7cb3c76aa82f5e2122ce9c63a328df",
+  "classifier": "Dropout(0.2)+Linear(1280,1)",
+  "created_at": "2026-11-30T15:27:24.141579+00:00",
+  "dynamic_axes": {
+    "input": {
+      "0": "batch"
+    },
+    "probability": {
+      "0": "batch"
+    }
+  },
+  "environment": {
+    "numpy": "2.5.4",
+    "onnx": "1.23.2",
+    "onnxruntime": "1.32.0",
+    "pillow": "13.0.0",
+    "python": "3.12.3",
+    "torch": "2.15.0+cpu",
+    "torchvision": "0.29.2+cpu"
+  },
+  "evaluation": {
+    "best_epoch": 98,
+    "f1": 0.432,
+    "false_negative": 138,
+    "false_positive": 4,
+    "pr_auc": 0.8567036647042319,
+    "precision": 0.9310344827586207,
+    "roc_auc": 0.7380099826388888,
+    "sensitivity": 0.28125,
+    "source": "ml_outputs/checkpoints/baseline_mobilenetv2_224/val_metrics.json",
+    "specificity": 0.9583333333333334,
+    "split": "validation (official and custom test sets were never used)",
+    "taxonomy": "trained on the face-text manipulation family of the internal training split; other edit types were never seen",
+    "threshold": 0.7648935317993164,
+    "true_negative": 92,
+    "true_positive": 54
+  },
+  "export_seconds": 1.239,
+  "format": "onnx",
+  "input_layout": "NCHW",
+  "input_size": [
+    224,
+    224
+  ],
+  "limitations": [
+    "Experimental attack indicator, not a genuine/forged classifier.",
+    "Validation sensitivity is 28.1% at the saved threshold, so most manipulations are missed.",
+    "Trained only on the face-text manipulation family; other edit types were not part of the training data.",
+    "Official and custom test sets were never loaded or evaluated.",
+    "A score below the threshold is not evidence that a document is authentic or unaltered.",
+    "EXIF orientation is not applied, matching training-time loading."
+  ],
+  "onnx_bytes": 8876644,
+  "onnx_sha256": "3e927f375395810517e094e91a31648a8d4854657977d138430b3352d124d7cb",
+  "opset": 17,
+  "output_semantics": "sigmoid(logit): attack-indicator score in [0, 1]",
+  "parity": {
+    "backend_preprocessing": {
+      "matches_training_spec": true,
+      "max_abs_diff": 0.0,
+      "module": "backend/app/ai_modules/attack_indicator.py",
+      "tolerance": 1e-06
+    },
+    "graph": {
+      "declared_input_shape": [
+        "batch",
+        "3",
+        "224",
+        "224"
+      ],
+      "dynamic_axes": {
+        "input": {
+          "0": "batch"
+        },
+        "probability": {
+          "0": "batch"
+        }
+      },
+      "input_name": "input",
+      "onnx_checker": "ok",
+      "opset": 17,
+      "output_name": "probability",
+      "providers": [
+        "CPUExecutionProvider"
+      ]
+    },
+    "onnx_version": "1.23.2",
+    "onnxruntime_version": "1.32.0",
+    "random_inputs": {
+      "batch_sizes": [
+        1,
+        3
+      ],
+      "details": {
+        "1": {
+          "max_abs_diff": 6.556510925292969e-07,
+          "onnx_scores": [
+            0.5229281783103943
+          ],
+          "torch_scores": [
+            0.5229275226593018
+          ]
+        },
+        "3": {
+          "max_abs_diff": 7.152557373046875e-07,
+          "onnx_scores": [
+            0.3903750777244568,
+            0.45571985840797424,
+            0.5307906866073608
+          ],
+          "torch_scores": [
+            0.3903745710849762,
+            0.45571914315223694,
+            0.5307903289794922
+          ]
+        }
+      },
+      "max_abs_diff": 7.152557373046875e-07,
+      "tolerance": 0.0001
+    },
+    "sample_document": {
+      "above_threshold": false,
+      "abs_diff": 5.21540641784668e-07,
+      "decision_agrees": true,
+      "onnx_score": 0.11534404754638672,
+      "path": "backend/sample_id.jpg",
+      "threshold": 0.7648935317993164,
+      "threshold_margin": -0.6495494842529297,
+      "tolerance": 0.0001,
+      "torch_score": 0.11534352600574493
+    }
+  },
+  "preprocess_sha256": "df9de0a8aa684382205de125290458ffa3745e8d618dee663b0a69e6d28d5568",
+  "preprocess_spec": {
+    "aspect_ratio_preserved": true,
+    "center_crop": false,
+    "color_space": "RGB",
+    "input_layout": "NCHW",
+    "input_size": [
+      224,
+      224
+    ],
+    "normalization": {
+      "mean": [
+        0.485,
+        0.456,
+        0.406
+      ],
+      "std": [
+        0.229,
+        0.224,
+        0.225
+      ],
+      "value_scale": "1/255"
+    },
+    "notes": "Images are letterboxed, not stretched. Padding is applied after resizing and before normalization. The same function must be used for training and inference.",
+    "output_dtype": "float32",
+    "padding": {
+      "color_rgb": [
+        0,
+        0,
+        0
+      ],
+      "mode": "constant",
+      "position": "centered"
+    },
+    "resize": {
+      "antialias": true,
+      "interpolation": "bicubic",
+      "mode": "proportional_fit",
+      "reducing_gap": 3.0,
+      "rounding": "round to nearest integer, clamped to [1, target]",
+      "rule": "scale = min(target_width / width, target_height / height)"
+    },
+    "version": "letterbox-v1"
+  },
+  "preprocessing_version": "letterbox-v1",
+  "pretrained_weights": "IMAGENET1K_V2",
+  "run_id": "baseline_mobilenetv2_224",
+  "source_checkpoint": "ml_outputs/checkpoints/baseline_mobilenetv2_224/model.pt",
+  "threshold": 0.7648935317993164
+}

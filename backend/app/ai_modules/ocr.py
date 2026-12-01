@@ -729,6 +729,37 @@ _AADHAAR_LIKE_RE = re.compile(
 )
 _PAN_LIKE_RE = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")
 _PASSPORT_LIKE_RE = re.compile(r"\b[A-Z]\d{7}\b")
+
+# A date must never be reused as a document number ("Date of Birth:
+# 01/01/1990" was previously read back as the document number of a card whose
+# real number was DEMO-0001).  Dates are removed before any generic number
+# candidate is taken, and a candidate that is itself a date is rejected.
+_DATE_LIKE_RE = re.compile(
+    r"(?<!\d)(?:\d{1,4}[/.-]\d{1,2}[/.-]\d{2,4}|\d{4}[/.-]\d{1,2}[/.-]\d{1,2})(?!\d)"
+)
+_GENERIC_NUMBER_RE = re.compile(r"[A-Z0-9][A-Z0-9/-]{3,19}")
+
+# Text printed on the card itself (test fixtures, disclaimers, watermarks) is
+# not part of an address, even when OCR places it directly under the label.
+_BOILERPLATE_MARKERS = (
+    "fixture", "test data", "not a real", "no real", "disclaimer",
+    "specimen", "synthetic", "generated", "for testing", "this document",
+    "watermark", "sample only", "not valid",
+)
+
+# OCR sometimes puts a graphic, photo placeholder or column header on the same
+# line as the label ("PHOTO Document No: DEMO-0001").  Such a prefix is
+# accepted only when it is short, contains no digits and no earlier label.
+_LABEL_PREFIX_MAX_CHARS = 24
+_LABEL_PREFIX_MAX_WORDS = 3
+
+# OCR also misreads a character inside a long label ("Valid Until" came back
+# as "Valid Untit" on the phone-camera sample).  A single-character tolerance
+# is allowed for labels of at least eight letters, and only when the line has
+# an explicit label separator; shorter labels must match exactly.
+_FUZZY_MIN_LABEL_CHARS = 8
+_FUZZY_MAX_DISTANCE = 1
+_LABEL_VALUE_SPLIT_RE = re.compile(r"^\s*(?P<head>[^:#]{2,40}?)\s*[:#]\s*(?P<tail>.*)$")
 _GENDER_RE = re.compile(r"\b(male|female|transgender|other|others)\b", re.I)
 _YEAR_RE = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
 
@@ -760,6 +791,81 @@ def _normalise_gender(value: str) -> Optional[str]:
     return None
 
 
+def _is_number_candidate(token: str) -> bool:
+    """Whether a token is a plausible document number, not a date or a word."""
+    token = token.strip("/-")
+    if not 4 <= len(token) <= 20:
+        return False
+    digits = sum(character.isdigit() for character in token)
+    if digits == 0:
+        return False
+    if _DATE_LIKE_RE.fullmatch(token):
+        return False
+    if any(character.isalpha() for character in token):
+        return True
+    # A purely numeric number is only taken when it is long enough not to be a
+    # day, month, year or short postal code that OCR left on its own line.
+    return digits >= 6
+
+
+def _is_plausible_label_prefix(prefix: str) -> bool:
+    """Whether the text before a mid-line label is a harmless fragment."""
+    text = prefix.strip(" \t,;|([{")
+    if not text:
+        return False
+    if len(text) > _LABEL_PREFIX_MAX_CHARS:
+        return False
+    if any(character.isdigit() for character in text):
+        return False
+    if ":" in text:
+        return False
+    return len(text.split()) <= _LABEL_PREFIX_MAX_WORDS
+
+
+def _looks_like_address_continuation(text: str) -> bool:
+    """Whether a following line belongs to an address rather than to boilerplate."""
+    cleaned = _clean_text(text)
+    if not cleaned:
+        return False
+    lowered = cleaned.lower()
+    if any(marker in lowered for marker in _BOILERPLATE_MARKERS):
+        return False
+    if ":" in cleaned:
+        return False
+    if len(cleaned) > 100:
+        return False
+    words = cleaned.split()
+    if len(words) > 12:
+        return False
+    if cleaned.endswith(".") and len(words) > 3:
+        return False
+    return True
+
+
+def _levenshtein(left: str, right: str) -> int:
+    """Edit distance between two short strings (bounded use only)."""
+    if left == right:
+        return 0
+    if not left:
+        return len(right)
+    if not right:
+        return len(left)
+
+    previous = list(range(len(right) + 1))
+    for row, left_char in enumerate(left, start=1):
+        current = [row]
+        for column, right_char in enumerate(right, start=1):
+            current.append(
+                min(
+                    previous[column] + 1,
+                    current[column - 1] + 1,
+                    previous[column - 1] + (left_char != right_char),
+                )
+            )
+        previous = current
+    return previous[-1]
+
+
 def _extract_number(value: str) -> Optional[tuple[str, str]]:
     upper = value.upper()
     for hint, pattern in (
@@ -772,11 +878,13 @@ def _extract_number(value: str) -> Optional[tuple[str, str]]:
             compact = re.sub(r"\s+", "", match.group())
             return compact, hint
 
-    # Generic candidate: keep a contiguous alphanumeric token containing
-    # at least one digit. This is a format candidate, not validation.
-    for token in re.findall(r"[A-Z0-9][A-Z0-9/-]{4,19}", upper):
-        if any(character.isdigit() for character in token):
-            return token, "generic"
+    # Generic candidate: a contiguous alphanumeric token that is not a date.
+    # This is a format candidate, not validation, and a date is never a
+    # document number.
+    without_dates = _DATE_LIKE_RE.sub(" ", upper)
+    for token in _GENERIC_NUMBER_RE.findall(without_dates):
+        if _is_number_candidate(token):
+            return token.strip("/-"), "generic"
     return None
 
 
@@ -806,17 +914,38 @@ class FieldParser:
             (spec, label, self._compile_label(label))
             for spec, label in pairs
         ]
+        self._search_patterns = [
+            (spec, label, self._compile_search_label(label))
+            for spec, label in pairs
+        ]
+        self._labels = [(spec, label) for spec, label in pairs]
 
     @staticmethod
-    def _compile_label(label: str) -> re.Pattern:
-        body = r"\s+".join(re.escape(part) for part in label.split())
-        body = body.replace(r"\'", r"['’]?")
+    def _label_body(label: str) -> str:
+        # OCR frequently drops the space inside a two-word label
+        # ("DocumentNo"), so label words are separated leniently.
+        body = r"\s*".join(re.escape(part) for part in label.split())
+        return body.replace(r"\'", r"['’]?")
+
+    @staticmethod
+    def _label_separator(label: str) -> str:
         if label in _LABEL_SEPARATOR_REQUIRED:
-            separator = r"\s*[:#.-]\s*"
-        else:
-            separator = r"(?:\s*[:#.-]\s*|\s+|$)"
+            return r"\s*[:#.-]\s*"
+        return r"(?:\s*[:#.-]\s*|\s+|$)"
+
+    @classmethod
+    def _compile_label(cls, label: str) -> re.Pattern:
         return re.compile(
-            rf"^\s*(?P<label>{body})\b{separator}(?P<value>.*?)\s*$",
+            rf"^\s*(?P<label>{cls._label_body(label)})\b"
+            rf"{cls._label_separator(label)}(?P<value>.*?)\s*$",
+            re.IGNORECASE,
+        )
+
+    @classmethod
+    def _compile_search_label(cls, label: str) -> re.Pattern:
+        return re.compile(
+            rf"(?<![A-Za-z0-9])(?P<label>{cls._label_body(label)})\b"
+            rf"{cls._label_separator(label)}(?P<value>.*?)\s*$",
             re.IGNORECASE,
         )
 
@@ -827,6 +956,39 @@ class FieldParser:
             match = pattern.match(line)
             if match:
                 return spec, match.group("label"), match.group("value")
+
+        # A label that is not at the start of the line is still usable when the
+        # text in front of it is a short, digit-free fragment.
+        for spec, label, pattern in self._search_patterns:
+            match = pattern.search(line)
+            if not match:
+                continue
+            if not _is_plausible_label_prefix(line[: match.start()]):
+                continue
+            return spec, match.group("label"), match.group("value")
+
+        return self._fuzzy_match_label(line)
+
+    def _fuzzy_match_label(
+        self, line: str
+    ) -> Optional[tuple[FieldSpec, str, str]]:
+        """Accept one misread character inside a long, explicitly separated label."""
+        split = _LABEL_VALUE_SPLIT_RE.match(line)
+        if not split:
+            return None
+
+        head = re.sub(r"[^A-Za-z]", "", split.group("head")).lower()
+        if len(head) < _FUZZY_MIN_LABEL_CHARS:
+            return None
+
+        for spec, label in self._labels:
+            target = re.sub(r"[^A-Za-z]", "", label).lower()
+            if len(target) < _FUZZY_MIN_LABEL_CHARS:
+                continue
+            if abs(len(target) - len(head)) > _FUZZY_MAX_DISTANCE:
+                continue
+            if _levenshtein(head, target) <= _FUZZY_MAX_DISTANCE:
+                return spec, label, split.group("tail")
         return None
 
     def parse(self, ocr: OCRResult) -> FieldExtractionResult:
@@ -847,6 +1009,7 @@ class FieldParser:
     ) -> FieldExtractionResult:
         result = FieldExtractionResult()
         used_dates: set[tuple[int, str]] = set()
+        labelled_lines: set[int] = set()
 
         for index, (line, confidence) in enumerate(lines):
             match = self._match_label(line)
@@ -871,9 +1034,18 @@ class FieldParser:
                     next_text, next_conf = lines[next_index]
                     if not next_text.strip() or self._match_label(next_text):
                         break
+                    if not _looks_like_address_continuation(next_text):
+                        break
                     address_parts.append(next_text.strip())
                     confidences.append(next_conf)
+                # Footer, fixture and disclaimer text is not part of the address
+                address_parts = [
+                    part for part in address_parts
+                    if _looks_like_address_continuation(part)
+                ]
                 value = ", ".join(address_parts)
+                if not value:
+                    confidence = None
                 known = [item for item in confidences if item is not None]
                 confidence = (
                     round(sum(known) / len(known), 2) if known else None
@@ -896,11 +1068,12 @@ class FieldParser:
                 continue
 
             result.fields[spec.name] = item
+            labelled_lines.add(source_line)
             if spec.kind == "date":
                 used_dates.add((source_line, item.value))
 
         if "document_number" not in result.fields:
-            self._fallback_number(lines, result)
+            self._fallback_number(lines, result, labelled_lines)
         if "gender" not in result.fields:
             self._fallback_gender(lines, result)
 
@@ -996,12 +1169,20 @@ class FieldParser:
             metadata=metadata,
         )
 
-    @staticmethod
     def _fallback_number(
+        self,
         lines: Sequence[tuple[str, Optional[float]]],
         result: FieldExtractionResult,
+        skip_lines: Optional[set[int]] = None,
     ) -> None:
+        skip = skip_lines or set()
         for index, (line, confidence) in enumerate(lines):
+            # A line that already produced a labelled field (a date of birth,
+            # for instance) is never reconsidered as the document number.
+            if index in skip:
+                continue
+            if self._match_label(line):
+                continue
             extracted = _extract_number(line)
             if not extracted:
                 continue

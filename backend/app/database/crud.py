@@ -9,7 +9,8 @@ from app.database.models import (
     OCRResult,
     TamperingAnalysis,
     FaceVerification,
-    RiskAssessment
+    RiskAssessment,
+    AttackIndicator
 )
 
 
@@ -271,6 +272,38 @@ def save_risk_assessment(
     return risk
 
 
+# SAVE EXPERIMENTAL ATTACK INDICATOR
+# Kept independent of Screening.result / risk_score and tampering results.
+
+def save_attack_indicator(
+    db: Session,
+    screening_id: int,
+    user_id: int,
+    status: str = None,
+    score: float = None,
+    threshold: float = None,
+    above_threshold: bool = None,
+    details: dict = None
+):
+    if get_screening(db, screening_id, user_id) is None:
+        raise ValueError("Screening not found")
+
+    indicator = AttackIndicator(
+        screening_id=screening_id,
+        status=status,
+        score=score,
+        threshold=threshold,
+        above_threshold=above_threshold,
+        details=details
+    )
+
+    db.add(indicator)
+    db.commit()
+    db.refresh(indicator)
+
+    return indicator
+
+
 # GET COMPLETE SCREENING RESULTS
 
 def get_screening_results(
@@ -310,6 +343,12 @@ def get_screening_results(
             RiskAssessment
         ).filter(
             RiskAssessment.screening_id == screening_id
+        ).all(),
+
+        "attack_indicators": db.query(
+            AttackIndicator
+        ).filter(
+            AttackIndicator.screening_id == screening_id
         ).all()
     }
 
@@ -396,6 +435,10 @@ def delete_screening(
 
         db.query(RiskAssessment).filter(
             RiskAssessment.screening_id == screening_id
+        ).delete()
+
+        db.query(AttackIndicator).filter(
+            AttackIndicator.screening_id == screening_id
         ).delete()
 
         db.delete(screening)

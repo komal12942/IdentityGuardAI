@@ -1,16 +1,52 @@
-import { useState, useEffect, useRef ,useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ShieldCheck, LayoutDashboard, FileSearch, ScanFace,
-  ShieldAlert, History, Settings, UploadCloud, FileText,
-  CheckCircle2, AlertTriangle, Bell, Activity, ChevronRight,
-  Menu, X, Fingerprint, ScanLine, Cpu, Lock, Zap, Globe,
-  ArrowUpRight, Search, LogOut, Eye, EyeOff, Mail,
-  User, Database, Layers, RefreshCw, Camera, Plus,
-  Terminal, ChevronDown
+  Activity,
+  AlertTriangle,
+  ArrowRight,
+  ArrowUpRight,
+  BarChart3,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Cpu,
+  Database,
+  Download,
+  Eye,
+  EyeOff,
+  FileCheck2,
+  FileSearch,
+  FileText,
+  Globe,
+  History,
+  Info,
+  Layers,
+  LayoutDashboard,
+  Lock,
+  LogOut,
+  Mail,
+  Menu,
+  Plus,
+  Printer,
+  RefreshCw,
+  ScanFace,
+  ScanLine,
+  Search,
+  Settings,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+  UploadCloud,
+  User,
+  X
 } from "lucide-react";
 
 import "./App.css";
-
+import {
+  SampleGallery,
+  ScreeningFindings,
+  ReviewPriorityCard
+} from "./components/ScreeningInsights";
 import {
   getToken,
   removeToken,
@@ -22,28 +58,65 @@ import {
   createScreening,
   getScreeningHistory,
   getScreeningStats,
-  getScreening
+  getScreening,
+  getScreeningDocument,
+  deleteScreening
 } from "./authApi";
 
-const navigation = [
-  { name: "Dashboard", icon: LayoutDashboard },
-  { name: "Document Screening", icon: FileSearch },
-  { name: "OCR Extraction", icon: ScanLine },
-  { name: "Face Verification", icon: ScanFace },
-  { name: "Risk Assessment", icon: ShieldAlert },
-  { name: "Screening History", icon: History },
-  { name: "My Profile", icon: User },
-  { name: "Settings", icon: Settings }
+/* ------------------------------------------------------------------ */
+/* CONSTANTS                                                           */
+/* ------------------------------------------------------------------ */
+
+const NAV_SECTIONS = [
+  {
+    label: "Workspace",
+    items: [
+      { name: "Dashboard", icon: LayoutDashboard },
+      { name: "Document Screening", icon: FileSearch },
+      { name: "Screening Results", icon: FileCheck2 },
+      { name: "OCR Extraction", icon: ScanLine },
+      { name: "Screening History", icon: History },
+      { name: "Reports", icon: BarChart3 }
+    ]
+  },
+  {
+    label: "Intelligence",
+    items: [
+      { name: "Fraud & Risk Intelligence", icon: ShieldAlert },
+      { name: "Face Verification", icon: ScanFace }
+    ]
+  },
+  {
+    label: "Account",
+    items: [
+      { name: "My Profile", icon: User },
+      { name: "Settings", icon: Settings }
+    ]
+  }
 ];
 
-const stats = [
-  { title: "Total Screenings", icon: Layers, color: "purple" },
-  { title: "Verified Identities", icon: ShieldCheck, color: "green" },
-  { title: "Flagged Documents", icon: AlertTriangle, color: "orange" },
-  { title: "High Risk Cases", icon: ShieldAlert, color: "red" }
+const DOCUMENT_TYPES = [
+  "Identity Document",
+  "Passport",
+  "Driver's Licence",
+  "National ID Card",
+  "Residence Permit"
 ];
 
-const emptyProfile = {
+const REVIEW_LABELS = {
+  low: "Low review priority",
+  medium: "Medium review priority",
+  high: "High review priority",
+  unavailable: "Not available"
+};
+
+const ASSESSMENT_LABELS = {
+  no_significant_anomalies: "No significant anomalies",
+  potential_anomalies: "Potential anomalies",
+  analysis_inconclusive: "Inconclusive"
+};
+
+const EMPTY_PROFILE = {
   name: "",
   email: "",
   phone: "",
@@ -51,481 +124,558 @@ const emptyProfile = {
   joined: ""
 };
 
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/bmp"];
+
+/* ------------------------------------------------------------------ */
+/* HELPERS                                                             */
+/* ------------------------------------------------------------------ */
+
+function reviewLabel(level) {
+  return REVIEW_LABELS[level] || "Not available";
+}
+
+function reviewTone(level) {
+  if (level === "high") return "danger";
+  if (level === "medium") return "warning";
+  if (level === "low") return "success";
+  return "neutral";
+}
+
+function statusTone(status) {
+  if (status === "Completed") return "success";
+  if (status === "Failed") return "danger";
+  return "warning";
+}
+
+function assessmentLabel(value) {
+  return ASSESSMENT_LABELS[value] || "Not available";
+}
+
+function assessmentTone(value) {
+  return value === "no_significant_anomalies" ? "success" : "warning";
+}
+
+function attackTone(attack) {
+  if (attack?.status === "ok" && attack.above_threshold) return "warning";
+  if (attack?.status === "ok") return "neutral";
+  return "neutral";
+}
+
+function attackLabel(attack) {
+  if (!attack) return "Not run";
+  if (attack.status === "ok") {
+    return attack.above_threshold ? "At/above threshold" : "Below threshold";
+  }
+  return "Unavailable";
+}
+
+function formatDate(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "—"
+    : date.toLocaleDateString(undefined, {
+        day: "2-digit",
+        month: "short",
+        year: "numeric"
+      });
+}
+
+function formatDateTime(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "—"
+    : date.toLocaleString(undefined, {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit"
+      });
+}
+
+function formatBytes(bytes) {
+  if (typeof bytes !== "number" || bytes <= 0) return "—";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function initials(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "OP";
+  return parts
+    .slice(0, 2)
+    .map(part => part[0].toUpperCase())
+    .join("");
+}
+
 function formatUser(user) {
   return {
     name: user.full_name || "",
     email: user.email || "",
     phone: user.phone || "",
     organization: user.organization || "",
-    joined: user.created_at
-      ? new Date(user.created_at).toLocaleDateString()
-      : ""
+    joined: user.created_at ? new Date(user.created_at).toLocaleDateString() : ""
   };
 }
 
-const ASSESSMENT_LABELS = {
-  no_significant_anomalies: "No significant anomalies",
-  potential_anomalies: "Potential anomalies - review suggested",
-  analysis_inconclusive: "Inconclusive"
-};
+function lastSevenDays(records) {
+  const days = [];
+  const counts = new Map();
 
-function assessmentLabel(value) {
-  return ASSESSMENT_LABELS[value] || "Not available";
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const date = new Date();
+    date.setHours(0, 0, 0, 0);
+    date.setDate(date.getDate() - offset);
+    days.push(date);
+    counts.set(date.toDateString(), 0);
+  }
+
+  records.forEach(record => {
+    if (!record.created_at) return;
+    const date = new Date(record.created_at);
+    if (Number.isNaN(date.getTime())) return;
+    const key = new Date(
+      date.getFullYear(),
+      date.getMonth(),
+      date.getDate()
+    ).toDateString();
+    if (counts.has(key)) counts.set(key, counts.get(key) + 1);
+  });
+
+  return days.map(date => ({
+    label: date.toLocaleDateString(undefined, { weekday: "short" }),
+    full: date.toLocaleDateString(),
+    count: counts.get(date.toDateString()) || 0
+  }));
 }
 
-function assessmentTag(value) {
-  return value === "no_significant_anomalies" ? "teal" : "amber";
+function downloadFile(name, content, type) {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function formatDate(value) {
-  if (!value) return "--";
-
-  const date = new Date(value);
-
-  return Number.isNaN(date.getTime()) ? "--" : date.toLocaleString();
+function toCsv(rows) {
+  return rows
+    .map(row =>
+      row
+        .map(cell => {
+          const text = cell === null || cell === undefined ? "" : String(cell);
+          return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+        })
+        .join(",")
+    )
+    .join("\r\n");
 }
 
-function prettyLabel(key) {
-  return String(key)
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, letter => letter.toUpperCase());
+/* ------------------------------------------------------------------ */
+/* PRESENTATIONAL COMPONENTS                                           */
+/* ------------------------------------------------------------------ */
+
+function Badge({ tone = "neutral", children }) {
+  return <span className={`badge badge-${tone}`}>{children}</span>;
 }
 
-/* RADAR */
-
-function Radar() {
+function Card({ title, subtitle, icon: Icon, action, children, className = "" }) {
   return (
-    <div className="radar">
-      <div className="radar-ring ring-one" />
-      <div className="radar-ring ring-two" />
-      <div className="radar-ring ring-three" />
-      <div className="radar-cross horizontal" />
-      <div className="radar-cross vertical" />
-      <div className="radar-sweep" />
-
-      <div className="radar-core">
-        <ShieldCheck size={66} strokeWidth={1.3} />
-      </div>
-
-      <span className="radar-dot dot-one" />
-      <span className="radar-dot dot-two" />
-      <span className="radar-dot dot-three" />
-    </div>
-  );
-}
-
-/* PANEL */
-
-function Panel({ title, subtitle, icon: Icon, children }) {
-  return (
-    <section className="panel">
-      <div className="panel-header">
-        <div>
-          <h2>{title}</h2>
-          <p>{subtitle}</p>
-        </div>
-
-        {Icon && (
-          <div className="panel-icon">
-            <Icon size={21} />
+    <section className={`card ${className}`}>
+      {(title || action) && (
+        <header className="card-head">
+          <div className="card-head-text">
+            <h2>{title}</h2>
+            {subtitle && <p>{subtitle}</p>}
           </div>
-        )}
-      </div>
 
-      {children}
+          {action ||
+            (Icon && (
+              <span className="card-icon">
+                <Icon size={18} />
+              </span>
+            ))}
+        </header>
+      )}
+
+      <div className="card-body">{children}</div>
     </section>
   );
 }
 
-/* FILE UPLOAD */
+function StatCard({ label, value, note, icon: Icon, tone = "blue" }) {
+  return (
+    <div className="stat-card">
+      <div className="stat-head">
+        <span className={`stat-icon stat-icon-${tone}`}>
+          <Icon size={18} />
+        </span>
+        <span className="stat-label">{label}</span>
+      </div>
+      <div className="stat-value">{value}</div>
+      {note && <p className="stat-note">{note}</p>}
+    </div>
+  );
+}
 
-function UploadBox({ label, imageOnly = false, file, onFile }) {
-  const input = useRef(null);
+function EmptyState({ icon: Icon = Info, title, description, action }) {
+  return (
+    <div className="empty-state">
+      <span className="empty-icon">
+        <Icon size={22} />
+      </span>
+      <h3>{title}</h3>
+      {description && <p>{description}</p>}
+      {action}
+    </div>
+  );
+}
 
-  const preview = useMemo(() => {
-    if (!file || !file.type.startsWith("image/")) {
-      return "";
-    }
+function Note({ tone = "info", icon: Icon = Info, children }) {
+  return (
+    <div className={`note note-${tone}`}>
+      <Icon size={17} />
+      <div>{children}</div>
+    </div>
+  );
+}
 
-    return URL.createObjectURL(file);
-  }, [file]);
+function Skeleton({ rows = 3 }) {
+  return (
+    <div className="skeleton" aria-hidden="true">
+      {Array.from({ length: rows }, (_, index) => (
+        <div className="skeleton-row" key={index} />
+      ))}
+    </div>
+  );
+}
 
-  useEffect(() => {
-    if (!preview) return;
+function Modal({ title, description, onClose, children }) {
+  return (
+    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+      <div
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onClick={event => event.stopPropagation()}
+      >
+        <header className="modal-head">
+          <div>
+            <h2>{title}</h2>
+            {description && <p>{description}</p>}
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Close dialog"
+            onClick={onClose}
+          >
+            <X size={18} />
+          </button>
+        </header>
+        <div className="modal-body">{children}</div>
+      </div>
+    </div>
+  );
+}
 
-    return () => URL.revokeObjectURL(preview);
-  }, [preview]);
+function Spinner({ label }) {
+  return (
+    <span className="spinner-wrap">
+      <RefreshCw size={15} className="spin" />
+      {label}
+    </span>
+  );
+}
 
-  const [error, setError] = useState("");
+/* Drop zone with drag-and-drop, live preview and validation messages. */
+
+function UploadDropzone({ file, previewUrl, onSelect, onClear, disabled }) {
+  const inputRef = useRef(null);
   const [dragging, setDragging] = useState(false);
+  const [error, setError] = useState("");
 
-  function selectFile(selected) {
-    if (!selected) return;
+  function validate(selected) {
+    if (!selected) return false;
 
-    const allowed = imageOnly
-      ? ["image/jpeg", "image/png"]
-      : ["image/jpeg", "image/png", "application/pdf"];
-
-    if (!allowed.includes(selected.type)) {
-      setError("Unsupported file format.");
-      return;
+    if (!ACCEPTED_TYPES.includes(selected.type)) {
+      setError("Unsupported format. Upload a JPG, PNG, WEBP or BMP image.");
+      return false;
     }
 
-    if (selected.size > 10 * 1024 * 1024) {
-      setError("Maximum file size is 10 MB.");
-      return;
+    if (selected.size > MAX_UPLOAD_BYTES) {
+      setError("File is larger than the 10 MB limit.");
+      return false;
     }
 
     setError("");
-    onFile(selected);
+    return true;
   }
 
   return (
-    <div>
+    <div className="dropzone-wrap">
       <div
-        className={`upload-zone ${dragging ? "dragging" : ""}`}
-        onDragOver={e => {
-          e.preventDefault();
-          setDragging(true);
+        className={`dropzone ${dragging ? "is-dragging" : ""} ${
+          file ? "has-file" : ""
+        }`}
+        onDragOver={event => {
+          event.preventDefault();
+          if (!disabled) setDragging(true);
         }}
         onDragLeave={() => setDragging(false)}
-        onDrop={e => {
-          e.preventDefault();
+        onDrop={event => {
+          event.preventDefault();
           setDragging(false);
-          selectFile(e.dataTransfer.files[0]);
+          if (disabled) return;
+          const selected = event.dataTransfer.files?.[0];
+          if (validate(selected)) onSelect(selected);
         }}
       >
         <input
-          ref={input}
+          ref={inputRef}
           type="file"
           hidden
-          accept={imageOnly ? ".jpg,.jpeg,.png" : ".jpg,.jpeg,.png,.pdf"}
-          onChange={e => {
-            selectFile(e.target.files[0]);
-            e.target.value = "";
+          accept=".jpg,.jpeg,.png,.webp,.bmp"
+          onChange={event => {
+            const selected = event.target.files?.[0];
+            if (validate(selected)) onSelect(selected);
+            event.target.value = "";
           }}
         />
 
-        {preview ? (
-          <div className="image-preview">
-            <img src={preview} alt="Selected file" />
-            <div className="preview-corner top-left" />
-            <div className="preview-corner top-right" />
-            <div className="preview-corner bottom-left" />
-            <div className="preview-corner bottom-right" />
+        {previewUrl ? (
+          <div className="drop-preview">
+            <img src={previewUrl} alt="Selected document preview" />
           </div>
         ) : (
-          <div className="upload-symbol">
-            {imageOnly
-              ? <Camera size={34} />
-              : <UploadCloud size={34} />}
-          </div>
+          <span className="drop-icon">
+            <UploadCloud size={22} />
+          </span>
         )}
 
-        <h3>{file ? file.name : label}</h3>
+        <div className="drop-text">
+          <strong>{file ? file.name : "Drop a document here"}</strong>
+          <p>
+            {file
+              ? `${formatBytes(file.size)} · ready to screen`
+              : "or choose a file from your computer"}
+          </p>
+        </div>
 
-        <p>
-          {file
-            ? `${(file.size / 1024).toFixed(1)} KB`
-            : "Drag and drop your file here"}
+        <div className="drop-actions">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={disabled}
+            onClick={() => inputRef.current?.click()}
+          >
+            {file ? "Replace file" : "Browse files"}
+          </button>
+
+          {file && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={disabled}
+              onClick={() => {
+                onClear();
+                setError("");
+              }}
+            >
+              <X size={14} /> Remove
+            </button>
+          )}
+        </div>
+
+        <p className="drop-meta">
+          JPG, PNG, WEBP or BMP · maximum 10 MB · the uploaded image is kept
+          with its screening record
         </p>
-
-        <button
-          type="button"
-          className="secondary-btn"
-          onClick={() => input.current.click()}
-        >
-          {file ? "Change File" : "Browse Files"}
-        </button>
-
-        <small>
-          {imageOnly ? "JPG, PNG" : "JPG, PNG, PDF"}
-          {" · Maximum 10 MB"}
-        </small>
       </div>
 
-      {file && (
-        <button
-          className="text-btn danger-text"
-          onClick={() => {
-            onFile(null);
-            setError("");
-          }}
-        >
-          <X size={15} /> Remove file
-        </button>
+      {error && (
+        <p className="form-error" role="alert">
+          <AlertTriangle size={14} /> {error}
+        </p>
       )}
-
-      {error && <p className="error-text">{error}</p>}
     </div>
   );
 }
 
-/* LIVE CAMERA */
+/* Review-priority gauge, 0-100. Never labelled as a fraud probability. */
 
-function LiveCamera({ onCapture, onClose }) {
-  const videoRef = useRef(null);
-  const streamRef = useRef(null);
-  const canvasRef = useRef(null);
-  const activeRef = useRef(false);
-
-  const [ready, setReady] = useState(false);
-  const [error, setError] = useState("");
-  const [capturing, setCapturing] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    activeRef.current = true;
-
-    async function startCamera() {
-      try {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error("Camera requires localhost or HTTPS.");
-        }
-
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: "user",
-            width: { ideal: 1280 },
-            height: { ideal: 720 }
-          },
-          audio: false
-        });
-
-        if (!active) {
-          stream.getTracks().forEach(track => track.stop());
-          return;
-        }
-
-        streamRef.current = stream;
-
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-        }
-      } catch (err) {
-        if (!active) return;
-
-        if (err.name === "NotAllowedError") {
-          setError("Camera permission denied.");
-        } else if (err.name === "NotFoundError") {
-          setError("No camera detected.");
-        } else {
-          setError("Unable to open camera. Check browser permissions.");
-        }
-      }
-    }
-
-    startCamera();
-
-    return () => {
-      active = false;
-      activeRef.current = false;
-      streamRef.current?.getTracks().forEach(track => track.stop());
-    };
-  }, []);
-
-  function capturePhoto() {
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-
-    if (!video || !video.videoWidth || capturing) return;
-
-    setCapturing(true);
-
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-
-    const context = canvas.getContext("2d");
-
-    context.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-    canvas.toBlob(blob => {
-      if (!activeRef.current) return;
-
-      if (!blob) {
-        setCapturing(false);
-        setError("Could not capture image.");
-        return;
-      }
-
-      const file = new File(
-        [blob],
-        `selfie-${Date.now()}.jpg`,
-        { type: "image/jpeg" }
-      );
-
-      onCapture(file);
-    }, "image/jpeg", 0.9);
-  }
+function ReviewGauge({ score }) {
+  const value = typeof score === "number" ? Math.max(0, Math.min(100, score)) : null;
+  const level = value === null ? "unavailable" : value >= 60 ? "high" : value >= 25 ? "medium" : "low";
+  const circumference = Math.PI * 84;
+  const filled = value === null ? 0 : (value / 100) * circumference;
 
   return (
-    <div className="modal-backdrop">
-      <div
-        className="camera-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Live face capture"
-      >
-        <div className="camera-header">
-          <div>
-            <h2>Live Face Capture</h2>
-            <p>Biometric verification workspace</p>
-          </div>
-
-          <button
-            className="icon-btn"
-            onClick={onClose}
-            aria-label="Close camera"
-          >
-            <X size={24} />
-          </button>
-        </div>
-
-        {error ? (
-          <div className="camera-error">
-            <AlertTriangle size={42} />
-            <p>{error}</p>
-          </div>
-        ) : (
-          <div className="camera-view">
-            <video
-              ref={videoRef}
-              autoPlay
-              playsInline
-              muted
-              onCanPlay={() => setReady(true)}
-            />
-
-            <div className="camera-live">
-              <span className="live-dot" />
-              {ready ? "LIVE CAMERA" : "CONNECTING"}
-            </div>
-
-            <div className="face-guide" />
-            <div className="camera-scan-line" />
-
-            <div className="camera-instruction">
-              Position your face inside the frame
-            </div>
-          </div>
-        )}
-
-        <canvas ref={canvasRef} hidden />
-
-        <div className="camera-actions">
-          <button className="secondary-btn" onClick={onClose}>
-            Cancel
-          </button>
-
-          <button
-            className="primary-btn"
-            disabled={!ready || !!error || capturing}
-            onClick={capturePhoto}
-          >
-            <Camera size={20} />
-            {capturing ? "Capturing..." : "Capture Selfie"}
-          </button>
-        </div>
-
-        <p className="camera-privacy">
-          <Lock size={14} />
-          Your image stays in the local workspace.
-        </p>
-      </div>
-    </div>
-  );
-}
-
-/* RISK GAUGE */
-
-function RiskGauge({ caption = "Awaiting AI analysis" }) {
-  return (
-    <div className="risk-gauge">
-      <svg viewBox="0 0 240 150">
+    <div className="gauge">
+      <svg viewBox="0 0 200 118" role="img" aria-label="Review priority score">
         <path
-          d="M25 120 A95 95 0 0 1 215 120"
+          d="M16 104a84 84 0 0 1 168 0"
           fill="none"
-          stroke="#1c2940"
-          strokeWidth="16"
+          stroke="#E7EDF6"
+          strokeWidth="14"
           strokeLinecap="round"
         />
-
         <path
-          d="M25 120 A95 95 0 0 1 72 38"
+          d="M16 104a84 84 0 0 1 168 0"
           fill="none"
-          stroke="#2dd4bf"
-          strokeWidth="12"
+          stroke={`var(--gauge-${level})`}
+          strokeWidth="14"
           strokeLinecap="round"
+          strokeDasharray={`${filled} ${circumference}`}
+          className="gauge-fill"
         />
-
-        <path
-          d="M82 33 A95 95 0 0 1 158 33"
-          fill="none"
-          stroke="#fbbf24"
-          strokeWidth="12"
-          strokeLinecap="round"
-        />
-
-        <path
-          d="M168 38 A95 95 0 0 1 215 120"
-          fill="none"
-          stroke="#fb7185"
-          strokeWidth="12"
-          strokeLinecap="round"
-        />
-
-        <text
-          x="120"
-          y="100"
-          textAnchor="middle"
-          fill="#eef2ff"
-          fontSize="36"
-          fontWeight="700"
-        >
-          --
+        <text x="100" y="86" textAnchor="middle" className="gauge-value">
+          {value === null ? "—" : value}
         </text>
-
-        <text
-          x="120"
-          y="122"
-          textAnchor="middle"
-          fill="#8493ad"
-          fontSize="11"
-          letterSpacing="2"
-        >
-          RISK SCORE
+        <text x="100" y="106" textAnchor="middle" className="gauge-caption">
+          REVIEW PRIORITY / 100
         </text>
       </svg>
 
-      <div className="risk-legend">
-        <span><i className="green-dot" /> Low</span>
-        <span><i className="orange-dot" /> Medium</span>
-        <span><i className="red-dot" /> High</span>
+      <div className="gauge-legend">
+        <span>
+          <i className="dot dot-low" /> Low
+        </span>
+        <span>
+          <i className="dot dot-medium" /> Medium
+        </span>
+        <span>
+          <i className="dot dot-high" /> High
+        </span>
       </div>
-
-      <p className="muted centered">{caption}</p>
     </div>
   );
 }
 
-/* LOGIN AND REGISTRATION */
+/* Seven-day screening volume from the user's own records. */
 
-function Login({ onLogin, message }) {
-  const [isRegister, setIsRegister] = useState(false);
+function TrendChart({ records }) {
+  const days = useMemo(() => lastSevenDays(records), [records]);
+  const max = Math.max(1, ...days.map(day => day.count));
+  const total = days.reduce((sum, day) => sum + day.count, 0);
+
+  return (
+    <div className="trend">
+      <div className="trend-head">
+        <div>
+          <span className="trend-total">{total}</span>
+          <span className="trend-total-label">
+            {total === 1 ? "screening" : "screenings"} in the last 7 days
+          </span>
+        </div>
+      </div>
+
+      <div className="trend-bars">
+        {days.map(day => (
+          <div className="trend-col" key={day.full}>
+            <span className="trend-count">{day.count || ""}</span>
+            <div className="trend-track">
+              <div
+                className={`trend-bar ${day.count === 0 ? "is-empty" : ""}`}
+                style={{ height: day.count === 0 ? 0 : `${Math.max(6, (day.count / max) * 100)}%` }}
+                title={`${day.count} screening(s) on ${day.full}`}
+              />
+            </div>
+            <span className="trend-label">{day.label}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* Review-priority distribution from the stats endpoint. */
+
+function ReviewDistribution({ stats }) {
+  const levels = [
+    { key: "low", label: "Low", tone: "low" },
+    { key: "medium", label: "Medium", tone: "medium" },
+    { key: "high", label: "High", tone: "high" },
+    { key: "unavailable", label: "Not available", tone: "unavailable" }
+  ];
+  const counts = stats?.review_by_level || {};
+  const total = levels.reduce((sum, item) => sum + (counts[item.key] || 0), 0);
+
+  return (
+    <div className="distribution">
+      <div className="distribution-bar" aria-hidden="true">
+        {levels.map(item =>
+          counts[item.key] ? (
+            <span
+              key={item.key}
+              className={`distribution-seg seg-${item.tone}`}
+              style={{ flexGrow: counts[item.key] }}
+            />
+          ) : null
+        )}
+        {total === 0 && <span className="distribution-seg seg-empty" />}
+      </div>
+
+      <ul className="distribution-list">
+        {levels.map(item => (
+          <li key={item.key}>
+            <span>
+              <i className={`dot dot-${item.tone}`} />
+              {item.label}
+            </span>
+            <strong>{counts[item.key] || 0}</strong>
+          </li>
+        ))}
+      </ul>
+
+      {total === 0 && (
+        <p className="muted small">
+          No review priorities stored yet. Run a screening to populate the
+          triage queue.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* AUTHENTICATION                                                      */
+/* ------------------------------------------------------------------ */
+
+function AuthScreen({ onLogin, message }) {
+  const [mode, setMode] = useState("login");
   const [showPassword, setShowPassword] = useState(false);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState(message || "");
   const [success, setSuccess] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const isRegister = mode === "register";
+
+  function switchMode(next) {
+    setMode(next);
+    setError("");
+    setSuccess("");
+    setPassword("");
+    setConfirmPassword("");
+    setShowPassword(false);
+  }
 
   async function handleSubmit(event) {
     event.preventDefault();
 
     if (loading) return;
-
     setError("");
     setSuccess("");
 
@@ -534,12 +684,10 @@ function Login({ onLogin, message }) {
         setError("Please enter your full name.");
         return;
       }
-
       if (password.length < 8) {
         setError("Password must contain at least 8 characters.");
         return;
       }
-
       if (password !== confirmPassword) {
         setError("Passwords do not match.");
         return;
@@ -550,14 +698,9 @@ function Login({ onLogin, message }) {
 
     try {
       if (isRegister) {
-        await registerUser(
-          fullName.trim(),
-          email.trim(),
-          password
-        );
-
-        setSuccess("Account created successfully. Please sign in.");
-        setIsRegister(false);
+        await registerUser(fullName.trim(), email.trim(), password);
+        setSuccess("Account created. Sign in to open your workspace.");
+        setMode("login");
         setPassword("");
         setConfirmPassword("");
       } else {
@@ -571,251 +714,313 @@ function Login({ onLogin, message }) {
     }
   }
 
-  function switchMode() {
-    setIsRegister(previous => !previous);
-    setError("");
-    setSuccess("");
-    setPassword("");
-    setConfirmPassword("");
-    setShowPassword(false);
-  }
-
   return (
-    <div className="login-layout">
-
-      <div className="login-visual">
-        <div className="login-brand">
-          <ShieldCheck size={32} />
-          IdentityGuard<span>AI</span>
+    <div className="auth-layout">
+      <aside className="auth-aside">
+        <div className="auth-brand">
+          <span className="brand-mark">
+            <ShieldCheck size={22} />
+          </span>
+          <span>
+            IdentityGuard <em>AI</em>
+          </span>
         </div>
 
-        <Radar />
+        <div className="auth-copy">
+          <span className="eyebrow">DOCUMENT SCREENING WORKSPACE</span>
+          <h1>
+            Structured document review,
+            <br />
+            built for human decisions.
+          </h1>
+          <p>
+            OCR field extraction, tampering indicators, an experimental
+            attack indicator and an explainable review-priority triage in one
+            auditable workflow.
+          </p>
 
-        <h1>
-          Trust is earned.<br />
-          <span>Identity is verified.</span>
-        </h1>
+          <ul className="auth-features">
+            <li>
+              <ScanLine size={17} />
+              Extracted fields with per-field confidence
+            </li>
+            <li>
+              <Cpu size={17} />
+              Tampering evidence, never a verdict
+            </li>
+            <li>
+              <ShieldAlert size={17} />
+              Rule-based triage that explains itself
+            </li>
+          </ul>
+        </div>
 
-        <p>
-          Intelligent identity screening powered by document
-          analysis, biometric verification and fraud intelligence.
+        <p className="auth-footnote">
+          Experimental system. Outputs support a human reviewer and are not an
+          authenticity decision.
         </p>
+      </aside>
 
-        <div className="login-features">
-          <span><Fingerprint size={18} /> Biometrics</span>
-          <span><Cpu size={18} /> AI Analysis</span>
-          <span><ShieldCheck size={18} /> Verification</span>
-        </div>
-      </div>
-
-      <div className="login-form-side">
-        <form className="login-form" onSubmit={handleSubmit}>
-
-          <div className="upload-symbol">
-            {isRegister
-              ? <User size={30} />
-              : <Lock size={30} />}
+      <main className="auth-main">
+        <form className="auth-card" onSubmit={handleSubmit}>
+          <div className="auth-tabs" role="tablist" aria-label="Authentication mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!isRegister}
+              className={!isRegister ? "active" : ""}
+              onClick={() => switchMode("login")}
+            >
+              Sign in
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isRegister}
+              className={isRegister ? "active" : ""}
+              onClick={() => switchMode("register")}
+            >
+              Create account
+            </button>
           </div>
 
-          <div className="eyebrow">OPERATOR WORKSPACE</div>
-
-          <h2>
-            {isRegister ? "Create account." : "Welcome back."}
-          </h2>
-
-          <p>
+          <h2>{isRegister ? "Create your workspace" : "Sign in to continue"}</h2>
+          <p className="auth-subtitle">
             {isRegister
-              ? "Register to access your identity screening workspace."
-              : "Sign in to your identity intelligence workspace."}
+              ? "Register an operator account for this local installation."
+              : "Use your operator credentials to open the screening workspace."}
           </p>
 
           {error && (
-            <div className="auth-error" role="alert">
-              <AlertTriangle size={18} />
+            <div className="auth-alert" role="alert">
+              <AlertTriangle size={16} />
               <span>{error}</span>
             </div>
           )}
 
           {success && (
-            <div className="auth-success" role="status">
-              <CheckCircle2 size={18} />
+            <div className="auth-alert auth-alert-success" role="status">
+              <CheckCircle2 size={16} />
               <span>{success}</span>
             </div>
           )}
 
           {isRegister && (
-            <>
-              <label htmlFor="register-name">Full name</label>
-
-              <div className="input-wrap">
-                <User size={18} />
-
+            <label className="field">
+              <span>Full name</span>
+              <div className="input">
+                <User size={16} />
                 <input
-                  id="register-name"
-                  placeholder="Enter your full name"
                   value={fullName}
-                  onChange={e => setFullName(e.target.value)}
+                  onChange={event => setFullName(event.target.value)}
+                  placeholder="Alex Morgan"
                   maxLength={100}
                   autoComplete="name"
                   required
                 />
               </div>
-            </>
+            </label>
           )}
 
-          <label htmlFor="login-email">Email address</label>
+          <label className="field">
+            <span>Email address</span>
+            <div className="input">
+              <Mail size={16} />
+              <input
+                type="email"
+                value={email}
+                onChange={event => setEmail(event.target.value)}
+                placeholder="operator@example.com"
+                autoComplete="email"
+                required
+              />
+            </div>
+          </label>
 
-          <div className="input-wrap">
-            <Mail size={18} />
-
-            <input
-              id="login-email"
-              type="email"
-              placeholder="operator@example.com"
-              value={email}
-              onChange={e => setEmail(e.target.value)}
-              autoComplete="email"
-              required
-            />
-          </div>
-
-          <label htmlFor="login-password">Password</label>
-
-          <div className="input-wrap">
-            <Lock size={18} />
-
-            <input
-              id="login-password"
-              type={showPassword ? "text" : "password"}
-              placeholder={
-                isRegister
-                  ? "Minimum 8 characters"
-                  : "Enter your password"
-              }
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              minLength={isRegister ? 8 : 1}
-              maxLength={128}
-              autoComplete={
-                isRegister ? "new-password" : "current-password"
-              }
-              required
-            />
-
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="Toggle password visibility"
-              onClick={() => setShowPassword(!showPassword)}
-            >
-              {showPassword
-                ? <EyeOff size={18} />
-                : <Eye size={18} />}
-            </button>
-          </div>
+          <label className="field">
+            <span>Password</span>
+            <div className="input">
+              <Lock size={16} />
+              <input
+                type={showPassword ? "text" : "password"}
+                value={password}
+                onChange={event => setPassword(event.target.value)}
+                placeholder={isRegister ? "At least 8 characters" : "Your password"}
+                minLength={isRegister ? 8 : 1}
+                maxLength={128}
+                autoComplete={isRegister ? "new-password" : "current-password"}
+                required
+              />
+              <button
+                type="button"
+                className="icon-btn input-action"
+                aria-label="Toggle password visibility"
+                onClick={() => setShowPassword(!showPassword)}
+              >
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
+          </label>
 
           {isRegister && (
-            <>
-              <label htmlFor="confirm-password">
-                Confirm password
-              </label>
-
-              <div className="input-wrap">
-                <Lock size={18} />
-
+            <label className="field">
+              <span>Confirm password</span>
+              <div className="input">
+                <Lock size={16} />
                 <input
-                  id="confirm-password"
                   type={showPassword ? "text" : "password"}
-                  placeholder="Re-enter your password"
                   value={confirmPassword}
-                  onChange={e => setConfirmPassword(e.target.value)}
-                  autoComplete="new-password"
+                  onChange={event => setConfirmPassword(event.target.value)}
+                  placeholder="Re-enter your password"
                   maxLength={128}
+                  autoComplete="new-password"
                   required
                 />
               </div>
-            </>
+            </label>
           )}
 
-          <button
-            className="primary-btn full-width"
-            type="submit"
-            disabled={loading}
-          >
-            {loading
-              ? "Please wait..."
-              : isRegister
-                ? "Create Account"
-                : "Enter Workspace"}
-
-            {!loading && <ArrowUpRight size={18} />}
+          <button className="btn btn-primary btn-block" type="submit" disabled={loading}>
+            {loading ? (
+              <Spinner label="Please wait" />
+            ) : (
+              <>
+                {isRegister ? "Create account" : "Sign in"}
+                <ArrowRight size={16} />
+              </>
+            )}
           </button>
 
-          <button
-            type="button"
-            className="secondary-btn full-width"
-            onClick={switchMode}
-            disabled={loading}
-          >
-            {isRegister
-              ? "Already registered? Sign In"
-              : "New user? Create Account"}
-          </button>
-
-          <p className="demo-notice">
-            <Lock size={12} /> IdentityGuard AI Authentication
+          <p className="auth-note">
+            <Lock size={13} /> JWT session · credentials stay in your local
+            SQLite database
           </p>
-
         </form>
-      </div>
+      </main>
     </div>
   );
 }
 
-/* MAIN APPLICATION */
+/* ------------------------------------------------------------------ */
+/* MAIN APPLICATION                                                    */
+/* ------------------------------------------------------------------ */
 
 function App() {
-  const [loggedIn, setLoggedIn] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
+  const [loggedIn, setLoggedIn] = useState(false);
   const [authMessage, setAuthMessage] = useState("");
-  const [profileSaving, setProfileSaving] = useState(false);
-  const [loggingOut, setLoggingOut] = useState(false);
 
-  const [username, setUsername] = useState("");
   const [page, setPage] = useState("Dashboard");
-
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
-  const [cameraOpen, setCameraOpen] = useState(false);
-  const [notifications, setNotifications] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
-  const [profile, setProfile] = useState(emptyProfile);
-  const [profileDraft, setProfileDraft] = useState(emptyProfile);
+  const [profile, setProfile] = useState({ ...EMPTY_PROFILE });
+  const [profileDraft, setProfileDraft] = useState({ ...EMPTY_PROFILE });
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const [records, setRecords] = useState([]);
+  const [stats, setStats] = useState(null);
+  const [dataLoading, setDataLoading] = useState(false);
+  const [dataError, setDataError] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
 
   const [documentFile, setDocumentFile] = useState(null);
-  const [identityPhoto, setIdentityPhoto] = useState(null);
-  const [selfie, setSelfie] = useState(null);
-
+  const [documentType, setDocumentType] = useState(DOCUMENT_TYPES[0]);
+  const [previewUrl, setPreviewUrl] = useState("");
   const [scanning, setScanning] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [screeningResult, setScreeningResult] = useState(null);
-  const [screeningStats, setScreeningStats] = useState(null);
+  const [result, setResult] = useState(null);
+  const [notice, setNotice] = useState(null);
 
-  const [apiUrl, setApiUrl] = useState("http://127.0.0.1:8000");
-  const [backendStatus, setBackendStatus] = useState("Not checked");
-  const [animations, setAnimations] = useState(true);
   const [search, setSearch] = useState("");
-  const [records, setRecords] = useState([]);
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [reviewFilter, setReviewFilter] = useState("all");
+
+  const [reportMode, setReportMode] = useState("screening");
+  const [reportId, setReportId] = useState("");
+  const [reportDetail, setReportDetail] = useState(null);
+  const [reportLoading, setReportLoading] = useState(false);
+
+  const [backendStatus, setBackendStatus] = useState("Checking");
+  const [animations, setAnimations] = useState(true);
 
   const profileMenuRef = useRef(null);
+  const previewRef = useRef("");
+  const previewTokenRef = useRef(0);
 
-  /* RESTORE SESSION */
+  const notify = useCallback((text, tone = "info") => {
+    setNotice({ text, tone });
+  }, []);
+
+  /* Local preview lifecycle ------------------------------------------ */
+
+  const releasePreview = useCallback(() => {
+    // A pending record fetch must not install an image after the preview was
+    // cleared or replaced.
+    previewTokenRef.current += 1;
+
+    if (previewRef.current) {
+      URL.revokeObjectURL(previewRef.current);
+      previewRef.current = "";
+    }
+  }, []);
+
+  const showLocalPreview = useCallback(
+    file => {
+      releasePreview();
+      if (file) {
+        previewRef.current = URL.createObjectURL(file);
+        setPreviewUrl(previewRef.current);
+      } else {
+        setPreviewUrl("");
+      }
+    },
+    [releasePreview]
+  );
+
+  /**
+   * Show the image the backend stored for one record.
+   *
+   * The file is fetched from the record's own preview endpoint with the bearer
+   * token, so a screening can never display the previously selected file or
+   * another record's document.
+   */
+  const showRecordPreview = useCallback(
+    async detail => {
+      releasePreview();
+      setPreviewUrl("");
+
+      if (!detail?.id || !detail?.preview_url) return;
+
+      const token = previewTokenRef.current;
+
+      try {
+        const blob = await getScreeningDocument(detail.id);
+
+        if (previewTokenRef.current !== token) return;
+
+        const url = URL.createObjectURL(blob);
+        previewRef.current = url;
+        setPreviewUrl(url);
+      } catch {
+        if (previewTokenRef.current !== token) return;
+        setPreviewUrl("");
+      }
+    },
+    [releasePreview]
+  );
+
+  useEffect(() => () => releasePreview(), [releasePreview]);
+
+  /* Session restore --------------------------------------------------- */
 
   useEffect(() => {
     let active = true;
 
-    async function restoreSession() {
+    async function restore() {
       if (!getToken()) {
         if (active) setAuthLoading(false);
         return;
@@ -823,14 +1028,10 @@ function App() {
 
       try {
         const user = await getCurrentUser();
-
-        if (active) {
-          handleLogin(user);
-        }
+        if (active) applyUser(user);
       } catch (err) {
         if (active) {
           removeToken();
-
           setAuthMessage(
             err.status === 401
               ? "Your session has expired. Please sign in again."
@@ -842,21 +1043,55 @@ function App() {
       }
     }
 
-    restoreSession();
-
+    restore();
     return () => {
       active = false;
     };
   }, []);
 
-  /* SESSION VALIDATION */
+  function applyUser(user) {
+    const account = formatUser(user);
+    setProfile(account);
+    setProfileDraft({ ...account });
+    setLoggedIn(true);
+    setAuthMessage("");
+    setPage("Dashboard");
+    loadData();
+    checkBackend();
+  }
+
+  const loadData = useCallback(async () => {
+    setDataLoading(true);
+    setDataError("");
+
+    try {
+      const [history, summary] = await Promise.all([
+        getScreeningHistory(),
+        getScreeningStats()
+      ]);
+
+      if (!getToken()) return;
+      setRecords(Array.isArray(history) ? history : []);
+      setStats(summary);
+    } catch (err) {
+      if (err.status === 401) {
+        clearWorkspace();
+        setAuthMessage("Session expired. Please sign in again.");
+      } else {
+        setDataError(err.message);
+      }
+    } finally {
+      setDataLoading(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!loggedIn) return;
 
     let active = true;
 
-    async function validateSession() {
+    async function validate() {
       try {
         await getCurrentUser();
       } catch (err) {
@@ -867,148 +1102,81 @@ function App() {
       }
     }
 
-    const timer = setInterval(validateSession, 30000);
-
+    const timer = setInterval(validate, 60000);
     return () => {
       active = false;
       clearInterval(timer);
     };
-  }, [loggedIn]);
-
-  /* LOAD SAVED SCREENINGS */
-
-  useEffect(() => {
-    if (!loggedIn) return;
-
-    let active = true;
-
-    async function loadSavedScreenings() {
-      try {
-        const [history, summary] = await Promise.all([
-          getScreeningHistory(),
-          getScreeningStats()
-        ]);
-
-        if (active && getToken()) {
-          setRecords(history);
-          setScreeningStats(summary);
-        }
-      } catch (err) {
-        if (!active) return;
-
-        if (err.status === 401) {
-          clearWorkspace();
-          setAuthMessage("Session expired. Please sign in again.");
-        } else {
-          setNotice(err.message);
-        }
-      }
-    }
-
-    loadSavedScreenings();
-
-    return () => {
-      active = false;
-    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loggedIn]);
 
   useEffect(() => {
     if (!notice) return;
-
-    const timer = setTimeout(() => setNotice(""), 6000);
-
+    const timer = setTimeout(() => setNotice(null), 6000);
     return () => clearTimeout(timer);
   }, [notice]);
 
   useEffect(() => {
-    function closeMenu(event) {
-      if (
-        profileMenuRef.current &&
-        !profileMenuRef.current.contains(event.target)
-      ) {
+    function onPointerDown(event) {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(event.target)) {
         setProfileOpen(false);
       }
     }
 
-    document.addEventListener("mousedown", closeMenu);
-
-    return () => {
-      document.removeEventListener("mousedown", closeMenu);
-    };
-  }, []);
-
-  useEffect(() => {
-    function handleEscape(event) {
+    function onKeyDown(event) {
       if (event.key === "Escape") {
-        setCameraOpen(false);
-        setLogoutOpen(false);
         setProfileOpen(false);
-        setNotifications(false);
+        setLogoutOpen(false);
+        setDeleteTarget(null);
+        setSidebarOpen(false);
       }
     }
 
-    document.addEventListener("keydown", handleEscape);
-
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
     return () => {
-      document.removeEventListener("keydown", handleEscape);
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
     };
   }, []);
 
-  /* AUTHENTICATION HANDLERS */
-
-  function handleLogin(user) {
-    const account = formatUser(user);
-
-    setUsername(account.name);
-    setProfile(account);
-    setProfileDraft({ ...account });
-    setLoggedIn(true);
-    setAuthMessage("");
-    setBackendStatus("Connected");
-    setPage("Dashboard");
-  }
+  /* Auth actions ------------------------------------------------------ */
 
   function clearWorkspace() {
     removeToken();
-
     setLoggedIn(false);
     setLogoutOpen(false);
     setProfileOpen(false);
-    setCameraOpen(false);
     setSidebarOpen(false);
-    setNotifications(false);
-
     setDocumentFile(null);
-    setIdentityPhoto(null);
-    setSelfie(null);
-
+    setDocumentType(DOCUMENT_TYPES[0]);
+    releasePreview();
+    setPreviewUrl("");
+    setResult(null);
     setRecords([]);
-    setScreeningStats(null);
-    setScreeningResult(null);
+    setStats(null);
+    setReportDetail(null);
+    setReportId("");
     setScanning(false);
-    setNotice("");
-
-    setUsername("");
-    setProfile({ ...emptyProfile });
-    setProfileDraft({ ...emptyProfile });
-
+    setNotice(null);
+    setProfile({ ...EMPTY_PROFILE });
+    setProfileDraft({ ...EMPTY_PROFILE });
     setSearch("");
+    setStatusFilter("all");
+    setReviewFilter("all");
     setPage("Dashboard");
   }
 
   async function handleLogout() {
-    if (loggingOut || profileSaving) return;
-
+    if (loggingOut) return;
     setLoggingOut(true);
-
     let message = "";
 
     try {
       await logoutUser();
     } catch (err) {
       if (err.status !== 401) {
-        message =
-          "Signed out locally, but server logout could not be confirmed.";
+        message = "Signed out locally; server logout could not be confirmed.";
       }
     } finally {
       clearWorkspace();
@@ -1019,99 +1187,78 @@ function App() {
 
   async function saveProfile(event) {
     event.preventDefault();
-
-    if (profileSaving || loggingOut) return;
+    if (profileSaving) return;
 
     if (!profileDraft.name.trim()) {
-      setNotice("Please enter your full name.");
+      notify("Please enter your full name.", "warning");
       return;
     }
 
     setProfileSaving(true);
 
     try {
-      const result = await updateProfile({
+      const response = await updateProfile({
         ...profileDraft,
         name: profileDraft.name.trim()
       });
-
-      const updated = formatUser(result.user);
-
+      const updated = formatUser(response.user);
       setProfile(updated);
       setProfileDraft({ ...updated });
-      setUsername(updated.name);
-
-      setNotice("Profile updated successfully.");
+      notify("Profile updated.", "success");
     } catch (err) {
       if (err.status === 401) {
         clearWorkspace();
         setAuthMessage("Session expired. Please sign in again.");
       } else {
-        setNotice(err.message);
+        notify(err.message, "danger");
       }
     } finally {
       setProfileSaving(false);
     }
   }
 
-  /* BACKEND CONNECTION */
-
-  async function checkBackend() {
-    setBackendStatus("Checking...");
-
-    try {
-      const response = await fetch(
-        `${apiUrl.replace(/\/$/, "")}/health`
-      );
-
-      const data = await response.json();
-
-      setBackendStatus(
-        response.ok && data.status === "healthy"
-          ? "Connected"
-          : "Unavailable"
-      );
-    } catch {
-      setBackendStatus("Disconnected");
-    }
-  }
+  /* Navigation -------------------------------------------------------- */
 
   function navigate(nextPage) {
     setPage(nextPage);
     setSidebarOpen(false);
     setProfileOpen(false);
-
-    if (nextPage === "My Profile") {
-      setProfileDraft({ ...profile });
-    }
-
-    window.scrollTo({ top: 0, behavior: "auto" });
+    window.scrollTo({ top: 0 });
   }
 
-  /* SCREENING API */
+  /* Data actions ------------------------------------------------------ */
 
-  function handleApiError(err) {
-    if (err.status === 401) {
-      clearWorkspace();
-      setAuthMessage("Session expired. Please sign in again.");
-    } else {
-      setNotice(err.message);
-    }
-  }
-
-  async function refreshData() {
+  async function refreshData({ silent = false } = {}) {
+    if (!silent) setRefreshing(true);
     try {
       const [history, summary] = await Promise.all([
         getScreeningHistory(),
         getScreeningStats()
       ]);
-
       if (!getToken()) return;
-
-      setRecords(history);
-      setScreeningStats(summary);
+      setRecords(Array.isArray(history) ? history : []);
+      setStats(summary);
+      setDataError("");
     } catch (err) {
-      handleApiError(err);
+      if (err.status === 401) {
+        clearWorkspace();
+        setAuthMessage("Session expired. Please sign in again.");
+      } else {
+        notify(err.message, "danger");
+      }
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  async function checkBackend() {
+    setBackendStatus("Checking");
+    try {
+      const response = await fetch("/api/v1/health");
+      const data = await response.json().catch(() => ({}));
+      setBackendStatus(response.ok && data.status === "healthy" ? "Online" : "Degraded");
+    } catch {
+      setBackendStatus("Offline");
     }
   }
 
@@ -1119,1343 +1266,2119 @@ function App() {
     if (scanning || !documentFile) return;
 
     setScanning(true);
+    setResult(null);
 
     try {
-      const result = await createScreening(
-        documentFile,
-        "Identity Document"
-      );
-
+      const detail = await createScreening(documentFile, documentType);
       if (!getToken()) return;
 
-      setScreeningResult(result);
+      setResult(detail);
+      setReportId(String(detail.id));
+      setReportDetail(detail);
+      showRecordPreview(detail);
 
-      setNotice(
-        result.status === "Completed"
+      notify(
+        detail.status === "Completed"
           ? "Screening completed and saved."
-          : "Screening finished with errors. See the remarks."
+          : "Screening finished with module errors. See the report.",
+        detail.status === "Completed" ? "success" : "warning"
       );
+
+      navigate("Screening Results");
     } catch (err) {
-      handleApiError(err);
+      if (err.status === 401) {
+        clearWorkspace();
+        setAuthMessage("Session expired. Please sign in again.");
+      } else {
+        notify(err.message, "danger");
+      }
     } finally {
       setScanning(false);
+      await refreshData({ silent: true });
+    }
+  }
+
+  async function loadReport(id) {
+    setReportId(id || "");
+
+    if (!id) {
+      setReportDetail(null);
+      return;
     }
 
-    if (getToken()) {
-      await refreshData();
+    setReportLoading(true);
+
+    try {
+      const detail = await getScreening(id);
+      if (!getToken()) return;
+      setReportDetail(detail);
+    } catch (err) {
+      notify(err.message, "danger");
+    } finally {
+      setReportLoading(false);
     }
   }
 
   async function openRecord(record) {
     try {
       const detail = await getScreening(record.id);
-
       if (!getToken()) return;
-
-      setScreeningResult(detail);
-      navigate("Document Screening");
+      setResult(detail);
+      setReportId(String(detail.id));
+      setReportDetail(detail);
+      showRecordPreview(detail);
+      setPage("Screening Results");
+      window.scrollTo({ top: 0 });
     } catch (err) {
-      handleApiError(err);
-    }
-  }
-
-  function statValue(title) {
-    if (!screeningStats) return "--";
-
-    if (title === "Total Screenings") return screeningStats.total;
-    if (title === "Flagged Documents") return screeningStats.potential_anomalies;
-
-    return "--";
-  }
-
-  function statNote(title) {
-    if (title === "Total Screenings") {
-      return screeningStats
-        ? `${screeningStats.completed} completed, ${screeningStats.failed} failed`
-        : "No data loaded";
-    }
-
-    if (title === "Flagged Documents") {
-      return "Potential anomalies for review";
-    }
-
-    if (title === "Verified Identities") {
-      return "Needs decision engine (not implemented)";
-    }
-
-    return "Needs risk scoring (not implemented)";
-  }
-
-  /* VERIFICATION PIPELINE */
-
-  function renderPipeline() {
-    const steps = [
-      { title: "Document Upload", icon: UploadCloud },
-      { title: "OCR Extraction", icon: ScanLine },
-      { title: "Fraud Analysis", icon: Cpu },
-      { title: "Risk Report", icon: ShieldCheck }
-    ];
-
-    function stepState(index) {
-      if (index === 0) {
-        return {
-          active: true,
-          text: screeningResult
-            ? "Uploaded"
-            : documentFile
-              ? "File selected"
-              : "Awaiting input"
-        };
+      if (err.status === 401) {
+        clearWorkspace();
+        setAuthMessage("Session expired. Please sign in again.");
+      } else {
+        notify(err.message, "danger");
       }
-
-      if (index === 1) {
-        return screeningResult?.ocr
-          ? { active: true, text: "Completed" }
-          : { active: false, text: "Awaiting input" };
-      }
-
-      if (index === 2) {
-        return screeningResult?.tampering
-          ? { active: true, text: "Completed" }
-          : { active: false, text: "Awaiting input" };
-      }
-
-      return { active: false, text: "Not implemented" };
     }
-
-    return (
-      <div className="pipeline">
-        {steps.map((step, index) => {
-          const Icon = step.icon;
-          const state = stepState(index);
-
-          return (
-            <div className="pipeline-step" key={step.title}>
-              <div className={`step-icon ${state.active ? "step-active" : ""}`}>
-                <Icon size={22} />
-              </div>
-
-              <span className="step-number">0{index + 1}</span>
-
-              <strong>{step.title}</strong>
-
-              <small>{state.text}</small>
-            </div>
-          );
-        })}
-      </div>
-    );
   }
 
-  /* SCREENING HISTORY */
+  async function confirmDelete() {
+    if (!deleteTarget || deleting) return;
 
-  function renderHistory() {
-    const filtered = records.filter(record =>
-      `${record.file_name || ""} ${record.document_type || ""} ${record.status}`
-        .toLowerCase()
-        .includes(search.toLowerCase())
-    );
+    setDeleting(true);
 
-    return (
-      <Panel
-        title="Screening History"
-        subtitle="Your saved screening records"
-        icon={History}
-      >
-        <div className="input-wrap search-input">
-          <Search size={18} />
-
-          <input
-            placeholder="Search records..."
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-          />
-        </div>
-
-        <div className="table-container">
-          <table>
-            <thead>
-              <tr>
-                <th>Document / Identity</th>
-                <th>Module</th>
-                <th>Date</th>
-                <th>Risk Score</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {filtered.map(record => (
-                <tr
-                  key={record.id}
-                  tabIndex={0}
-                  title="View saved results"
-                  style={{ cursor: "pointer" }}
-                  onClick={() => openRecord(record)}
-                  onKeyDown={e => {
-                    if (e.key === "Enter") openRecord(record);
-                  }}
-                >
-                  <td>{record.file_name || "Document"}</td>
-                  <td>{record.document_type || "Document"}</td>
-                  <td>{formatDate(record.created_at)}</td>
-                  <td>{record.risk_score ?? "--"}</td>
-                  <td>
-                    <span
-                      className={`tag ${
-                        record.status === "Completed" ? "teal" : "amber"
-                      }`}
-                    >
-                      {record.status}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          {filtered.length === 0 && (
-            <div className="empty-state">
-              <Database size={38} />
-              <h3>No screening records found</h3>
-              <p>Your saved screenings will appear here.</p>
-            </div>
-          )}
-        </div>
-      </Panel>
-    );
+    try {
+      await deleteScreening(deleteTarget.id);
+      if (result?.id === deleteTarget.id) {
+        setResult(null);
+        setPreviewUrl("");
+        releasePreview();
+      }
+      if (reportId === String(deleteTarget.id)) {
+        setReportId("");
+        setReportDetail(null);
+      }
+      notify("Screening deleted.", "success");
+      setDeleteTarget(null);
+      await refreshData({ silent: true });
+    } catch (err) {
+      notify(err.message, "danger");
+    } finally {
+      setDeleting(false);
+    }
   }
 
-  /* DASHBOARD */
+  function selectFile(file) {
+    setDocumentFile(file);
+    setDocumentType(current => current || DOCUMENT_TYPES[0]);
+    showLocalPreview(file);
+    setResult(null);
+  }
+
+  function clearFile() {
+    setDocumentFile(null);
+    releasePreview();
+    setPreviewUrl("");
+  }
+
+  function selectSample(file, url) {
+    setDocumentFile(file);
+    releasePreview();
+    setPreviewUrl(url);
+    setResult(null);
+    notify(`Sample loaded: ${file.name}. Start screening to analyse it.`, "info");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  /* Derived values ---------------------------------------------------- */
+
+  const filteredRecords = useMemo(() => {
+    const query = search.trim().toLowerCase();
+
+    return records.filter(record => {
+      const matchesQuery =
+        !query ||
+        `${record.file_name || ""} ${record.document_type || ""} ${record.status}`
+          .toLowerCase()
+          .includes(query);
+      const matchesStatus =
+        statusFilter === "all" || record.status === statusFilter;
+      const matchesReview =
+        reviewFilter === "all" || (record.review_level || "unavailable") === reviewFilter;
+
+      return matchesQuery && matchesStatus && matchesReview;
+    });
+  }, [records, search, statusFilter, reviewFilter]);
+
+  const awaitingReview =
+    (stats?.high_review || 0) + (stats?.medium_review || 0);
+
+  /* Page: Dashboard --------------------------------------------------- */
 
   function renderDashboard() {
+    const recent = records.slice(0, 5);
+
     return (
-      <>
-        <div className="hero">
-          <div className="hero-content">
-
-            <div className="hero-tag">
-              <span className="live-dot" />
-              AI IDENTITY INTELLIGENCE
-            </div>
-
-            <h1>
-              Intelligent screening.<br />
-              <span>Smarter security.</span>
-            </h1>
-
+      <div className="page">
+        <header className="page-head">
+          <div>
+            <span className="eyebrow">WORKSPACE OVERVIEW</span>
+            <h1>Welcome back, {profile.name.split(" ")[0] || "operator"}</h1>
             <p>
-              Welcome, {username}. Detect fake identities,
-              analyze documents and uncover potential fraud
-              with AI-powered verification.
+              Screen a document, review the module evidence and prioritise the
+              documents that need a human decision.
             </p>
-
-            <button
-              className="primary-btn"
-              onClick={() => navigate("Document Screening")}
-            >
-              <Plus size={19} />
-              New Screening
-              <ArrowUpRight size={17} />
-            </button>
           </div>
 
-          <div className="hero-visual">
-            <Radar />
+          <div className="page-actions">
+            <button className="btn btn-secondary" onClick={() => navigate("Screening History")}>
+              <History size={16} /> History
+            </button>
+            <button className="btn btn-primary" onClick={() => navigate("Document Screening")}>
+              <Plus size={16} /> New screening
+            </button>
           </div>
-        </div>
+        </header>
 
-        <div className="stats-grid">
-          {stats.map(stat => {
-            const Icon = stat.icon;
-
-            return (
-              <div
-                className={`stat-card ${stat.color}`}
-                key={stat.title}
-              >
-                <div className="stat-top">
-                  <span>{stat.title}</span>
-
-                  <div className="stat-icon">
-                    <Icon size={22} />
-                  </div>
-                </div>
-
-                <h2>{statValue(stat.title)}</h2>
-
-                <div className="stat-bottom">
-                  <span>{statNote(stat.title)}</span>
-                  <ArrowUpRight size={15} />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="dashboard-grid">
-          <Panel
-            title="Document Intelligence"
-            subtitle="Start a new identity screening"
-            icon={FileSearch}
-          >
-            <UploadBox
-              label="Upload identity document"
-              imageOnly
-              file={documentFile}
-              onFile={setDocumentFile}
-            />
-
-            <button
-              className="primary-btn full-width"
-              disabled={!documentFile || scanning}
-              onClick={() => navigate("Document Screening")}
-            >
-              <Zap size={18} />
-              Continue to Screening
+        {dataError && (
+          <Note tone="danger" icon={AlertTriangle}>
+            {dataError}{" "}
+            <button className="link-btn" onClick={() => refreshData()}>
+              Retry
             </button>
-          </Panel>
+          </Note>
+        )}
 
-          <Panel
-            title="Risk Intelligence"
-            subtitle="Identity threat assessment"
-            icon={ShieldAlert}
-          >
-            <RiskGauge caption="Risk scoring not implemented yet" />
-
-            <button
-              className="secondary-btn full-width"
-              onClick={() => navigate("Risk Assessment")}
-            >
-              View Risk Analysis
-              <ChevronRight size={17} />
-            </button>
-          </Panel>
-        </div>
-
-        <Panel
-          title="Verification Pipeline"
-          subtitle="AI-powered screening workflow"
-          icon={Layers}
-        >
-          {renderPipeline()}
-        </Panel>
-
-        <div className="two-column">
-          <Panel
-            title="System Status"
-            subtitle="Application connectivity"
-            icon={Activity}
-          >
-            <div className="status-row">
-              <span>Frontend Application</span>
-              <span className="tag teal">Online</span>
-            </div>
-
-            <div className="status-row">
-              <span>Backend API</span>
-              <span className={`tag ${backendStatus === "Connected" ? "teal" : "amber"}`}>
-                {backendStatus}
-              </span>
-            </div>
-
-            <div className="status-row">
-              <span>Authentication</span>
-              <span className="tag teal">Active</span>
-            </div>
-
-            {[
-              ["OCR Engine", true],
-              ["Tampering Analysis", true],
-              ["Face Recognition", false],
-              ["Risk Scoring", false]
-            ].map(([name, implemented]) => {
-              const available =
-                implemented && backendStatus === "Connected";
-
-              return (
-                <div className="status-row" key={name}>
-                  <span>{name}</span>
-                  <span className={`tag ${available ? "teal" : "amber"}`}>
-                    {!implemented
-                      ? "Not implemented"
-                      : available
-                        ? "Available"
-                        : "Unknown"}
-                  </span>
-                </div>
-              );
-            })}
-
-            <button
-              className="secondary-btn full-width"
-              onClick={checkBackend}
-            >
-              <RefreshCw size={16} />
-              Check Connection
-            </button>
-          </Panel>
-
-          <Panel
-            title="Security Activity"
-            subtitle="Workspace events"
-            icon={Terminal}
-          >
-            <div className="terminal-box">
-              <p><span>✓</span> Frontend initialized</p>
-              <p><span>✓</span> Authentication successful</p>
-              <p><span>✓</span> User profile loaded</p>
-              <p><span>✓</span> Database-backed account active</p>
-              <p><span>✓</span> Screening API connected</p>
-              <p><span>✓</span> Camera interface ready</p>
-
-              <p className="terminal-pending">
-                › Face matching and risk scoring not yet implemented
-              </p>
-
-              <p className="terminal-cursor">_</p>
-            </div>
-          </Panel>
-        </div>
-
-        {renderHistory()}
-      </>
-    );
-  }
-
-  /* DOCUMENT SCREENING */
-
-  function renderDocument() {
-    const result = screeningResult;
-
-    const modules = [
-      [
-        "OCR Text Extraction",
-        "Extract document information",
-        result?.ocr
-          ? ["Completed", "teal"]
-          : ["Pending", "amber"]
-      ],
-      [
-        "Tampering Detection",
-        "Identify possible modifications",
-        result?.tampering
-          ? [
-              assessmentLabel(result.tampering.assessment),
-              assessmentTag(result.tampering.assessment)
-            ]
-          : ["Pending", "amber"]
-      ],
-      [
-        "Document Authenticity",
-        "Evaluate document characteristics",
-        ["Not available", "amber"]
-      ],
-      [
-        "Risk Intelligence",
-        "Assess potential fraud indicators",
-        ["Not implemented", "amber"]
-      ]
-    ];
-
-    return (
-      <div className="two-column">
-        <Panel
-          title="Upload Identity Document"
-          subtitle="Select a document for screening"
-          icon={FileSearch}
-        >
-          <UploadBox
-            label="Drop your identity document"
-            imageOnly
-            file={documentFile}
-            onFile={setDocumentFile}
+        <div className="stat-grid">
+          <StatCard
+            label="Total screenings"
+            value={dataLoading ? "—" : stats?.total ?? 0}
+            note={`${stats?.completed ?? 0} completed · ${stats?.failed ?? 0} with module errors`}
+            icon={Layers}
+            tone="blue"
           />
+          <StatCard
+            label="Completed screenings"
+            value={dataLoading ? "—" : stats?.completed ?? 0}
+            note="All required modules returned a result"
+            icon={CheckCircle2}
+            tone="green"
+          />
+          <StatCard
+            label="Awaiting human review"
+            value={dataLoading ? "—" : awaitingReview}
+            note={`${stats?.high_review ?? 0} high · ${stats?.medium_review ?? 0} medium priority`}
+            icon={Clock}
+            tone="amber"
+          />
+          <StatCard
+            label="Potential anomalies"
+            value={dataLoading ? "—" : stats?.potential_anomalies ?? 0}
+            note="Tampering indicators suggested review"
+            icon={AlertTriangle}
+            tone="red"
+          />
+        </div>
 
-          <button
-            className="primary-btn full-width"
-            disabled={!documentFile || scanning}
-            onClick={runScreening}
+        <div className="grid grid-main">
+          <Card
+            title="Recent screening activity"
+            subtitle="Latest records saved for your account"
+            icon={Activity}
+            action={
+              <button className="link-btn" onClick={() => navigate("Screening History")}>
+                View all <ChevronRight size={14} />
+              </button>
+            }
           >
-            <ScanLine size={19} />
-            {scanning ? "Screening..." : "Start Screening"}
-          </button>
-        </Panel>
-
-        <Panel
-          title="AI Analysis Engine"
-          subtitle="Document verification modules"
-          icon={Cpu}
-        >
-          {modules.map(([title, text, [label, color]]) => (
-            <div className="module-row" key={title}>
-              <div className="module-icon">
-                <Cpu size={19} />
+            {dataLoading ? (
+              <Skeleton rows={4} />
+            ) : recent.length === 0 ? (
+              <EmptyState
+                icon={FileSearch}
+                title="No screenings yet"
+                description="Upload an identity document or load a synthetic sample to run the first screening."
+                action={
+                  <button
+                    className="btn btn-primary btn-sm"
+                    onClick={() => navigate("Document Screening")}
+                  >
+                    Start a screening
+                  </button>
+                }
+              />
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Document</th>
+                      <th>Date</th>
+                      <th>Review priority</th>
+                      <th>Status</th>
+                      <th aria-label="Open" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recent.map(record => (
+                      <tr key={record.id}>
+                        <td className="cell-strong">{record.file_name || "Document"}</td>
+                        <td className="nowrap">{formatDate(record.created_at)}</td>
+                        <td>
+                          {record.review_level ? (
+                            <Badge tone={reviewTone(record.review_level)}>
+                              {reviewLabel(record.review_level)}
+                              {typeof record.review_score === "number"
+                                ? ` · ${record.review_score}`
+                                : ""}
+                            </Badge>
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
+                        </td>
+                        <td>
+                          <Badge tone={statusTone(record.status)}>{record.status}</Badge>
+                        </td>
+                        <td className="cell-action">
+                          <button
+                            className="icon-btn"
+                            aria-label={`Open ${record.file_name || "screening"}`}
+                            onClick={() => openRecord(record)}
+                          >
+                            <ArrowUpRight size={16} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
+            )}
+          </Card>
 
-              <div>
-                <strong>{title}</strong>
-                <p>{text}</p>
-              </div>
+          <Card
+            title="Review priority queue"
+            subtitle="Rule-based triage of saved screenings"
+            icon={ShieldAlert}
+            action={
+              <button
+                className="link-btn"
+                onClick={() => navigate("Fraud & Risk Intelligence")}
+              >
+                Details <ChevronRight size={14} />
+              </button>
+            }
+          >
+            <ReviewDistribution stats={stats} />
+          </Card>
+        </div>
 
-              <span className={`tag ${color}`}>{label}</span>
-            </div>
-          ))}
+        <div className="grid grid-two">
+          <Card title="Screening volume" subtitle="Last seven days" icon={BarChart3}>
+            <TrendChart records={records} />
+          </Card>
 
-          {result ? (
-            <>
-              <div className="info-box">
-                <Activity size={20} />
-                {result.file_name} - {result.status}
-                {result.remarks ? `: ${result.remarks}` : ""}
-              </div>
+          <Card title="Quick actions" subtitle="Common next steps" icon={ArrowRight}>
+            <ul className="action-list">
+              <li>
+                <button className="action-row" onClick={() => navigate("Document Screening")}>
+                  <span className="action-icon">
+                    <UploadCloud size={18} />
+                  </span>
+                  <span>
+                    <strong>Screen a document</strong>
+                    <small>Upload an image or use a synthetic sample</small>
+                  </span>
+                  <ChevronRight size={16} />
+                </button>
+              </li>
+              <li>
+                <button className="action-row" onClick={() => navigate("Screening History")}>
+                  <span className="action-icon">
+                    <History size={18} />
+                  </span>
+                  <span>
+                    <strong>Review saved results</strong>
+                    <small>Search, filter and open stored screenings</small>
+                  </span>
+                  <ChevronRight size={16} />
+                </button>
+              </li>
+              <li>
+                <button className="action-row" onClick={() => navigate("Reports")}>
+                  <span className="action-icon">
+                    <FileText size={18} />
+                  </span>
+                  <span>
+                    <strong>Generate a report</strong>
+                    <small>Printable screening report from stored data</small>
+                  </span>
+                  <ChevronRight size={16} />
+                </button>
+              </li>
+            </ul>
+          </Card>
+        </div>
 
-              {result.tampering && (
-                <div className="info-box">
-                  <AlertTriangle size={20} />
-                  {result.notices.tampering}
-                </div>
-              )}
-
-              {result.ocr && (
-                <div className="info-box">
-                  <Cpu size={20} />
-                  {result.notices.ocr}
-                </div>
-              )}
-
-              <div className="info-box">
-                <Lock size={20} />
-                {result.notices.risk}
-              </div>
-            </>
-          ) : (
-            <div className="info-box">
-              <Activity size={20} />
-              Upload a document and start screening to see results
-              from the backend.
-            </div>
-          )}
-        </Panel>
+        <Note tone="info" icon={ShieldCheck}>
+          <strong>Human review support.</strong> Tampering indicators and the
+          experimental attack indicator are signals for a reviewer, not proof
+          of forgery. Issuer-database verification, face matching and liveness
+          detection are not implemented.
+        </Note>
       </div>
     );
   }
 
-  /* OCR EXTRACTION */
+  /* Page: Document Screening ------------------------------------------ */
 
-  function renderOCR() {
-    const ocr = screeningResult?.ocr;
+  function renderScreening() {
+    const modules = [
+      {
+        name: "Image preprocessing",
+        detail: "Orientation, resize and denoise",
+        status: result ? "Completed" : documentFile ? "Ready" : "Idle",
+        icon: Layers,
+        tone: result ? "success" : "neutral"
+      },
+      {
+        name: "OCR field extraction",
+        detail: result?.ocr ? "Text and fields saved" : "Runs during screening",
+        status: result?.ocr ? "Completed" : "Idle",
+        icon: ScanLine,
+        tone: result?.ocr ? "success" : "neutral"
+      },
+      {
+        name: "Tampering indicators",
+        detail: result?.tampering
+          ? assessmentLabel(result.tampering.assessment)
+          : "Error level, noise, compression, ELA",
+        status: result?.tampering ? "Completed" : "Idle",
+        icon: ShieldAlert,
+        tone: result?.tampering ? assessmentTone(result.tampering.assessment) : "neutral"
+      },
+      {
+        name: "Attack indicator (experimental)",
+        detail: result?.attack_indicator
+          ? `Score ${typeof result.attack_indicator.score === "number" ? result.attack_indicator.score.toFixed(3) : "—"}`
+          : "MobileNetV2 ONNX model",
+        status: result ? attackLabel(result.attack_indicator) : "Idle",
+        icon: Cpu,
+        tone: result ? attackTone(result.attack_indicator) : "neutral"
+      },
+      {
+        name: "Review-priority triage",
+        detail: result?.risk_assessment
+          ? `${reviewLabel(result.risk_assessment.level)} · ${result.risk_assessment.score ?? "—"}/100`
+          : "Explainable fixed-weight rules",
+        status: result?.risk_assessment ? "Completed" : "Idle",
+        icon: FileCheck2,
+        tone: result?.risk_assessment ? "success" : "neutral"
+      }
+    ];
+
+    return (
+      <div className="page">
+        <header className="page-head">
+          <div>
+            <span className="eyebrow">DOCUMENT SCREENING</span>
+            <h1>Screen an identity document</h1>
+            <p>
+              Upload an image to run preprocessing, OCR, tampering analysis, the
+              experimental attack indicator and the review-priority triage.
+            </p>
+          </div>
+        </header>
+
+        <div className="grid grid-screen">
+          <Card title="1. Select a document" subtitle="JPG, PNG, WEBP or BMP · up to 10 MB" icon={UploadCloud}>
+            <UploadDropzone
+              file={documentFile}
+              previewUrl={previewUrl}
+              onSelect={selectFile}
+              onClear={clearFile}
+              disabled={scanning}
+            />
+
+            <div className="form-row">
+              <label className="field">
+                <span>Document type</span>
+                <div className="input">
+                  <FileText size={16} />
+                  <select
+                    value={documentType}
+                    onChange={event => setDocumentType(event.target.value)}
+                    disabled={scanning}
+                  >
+                    {DOCUMENT_TYPES.map(type => (
+                      <option key={type} value={type}>
+                        {type}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </label>
+            </div>
+
+            <button
+              className="btn btn-primary btn-block"
+              disabled={!documentFile || scanning}
+              onClick={runScreening}
+            >
+              {scanning ? (
+                <Spinner label="Screening document…" />
+              ) : (
+                <>
+                  <ScanLine size={17} /> Start screening
+                </>
+              )}
+            </button>
+
+            {!documentFile && (
+              <p className="muted small">
+                Select a file or load one of the synthetic samples below. No
+                document is screened until you start the workflow.
+              </p>
+            )}
+          </Card>
+
+          <Card title="2. What runs on the backend" subtitle="Module status for this session" icon={Cpu}>
+            <ul className="module-list">
+              {modules.map(module => {
+                const Icon = module.icon;
+                return (
+                  <li className="module-row" key={module.name}>
+                    <span className="module-icon">
+                      <Icon size={17} />
+                    </span>
+                    <span className="module-text">
+                      <strong>{module.name}</strong>
+                      <small>{module.detail}</small>
+                    </span>
+                    <Badge tone={module.tone}>{module.status}</Badge>
+                  </li>
+                );
+              })}
+            </ul>
+
+            {result && (
+              <div className="result-strip">
+                <div>
+                  <strong>{result.file_name}</strong>
+                  <small>
+                    {result.status} · {formatDateTime(result.created_at)}
+                  </small>
+                </div>
+                <button
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => navigate("Screening Results")}
+                >
+                  Open report <ArrowUpRight size={14} />
+                </button>
+              </div>
+            )}
+
+            <Note tone="info" icon={Info}>
+              A completed screening saves the module outputs, the review
+              priority and the uploaded image, so the record always previews
+              its own document.
+            </Note>
+          </Card>
+        </div>
+
+        <Card
+          title="Synthetic sample documents"
+          subtitle="Generated cards for testing — not real identity documents"
+          icon={FileSearch}
+        >
+          <SampleGallery onSelect={selectSample} disabled={scanning} />
+        </Card>
+      </div>
+    );
+  }
+
+  /* Page: Screening Results ------------------------------------------- */
+
+  function renderResults() {
+    if (!result) {
+      return (
+        <div className="page">
+          <header className="page-head">
+            <div>
+              <span className="eyebrow">SCREENING RESULTS</span>
+              <h1>Saved screening report</h1>
+              <p>Open a record from history or run a new screening.</p>
+            </div>
+          </header>
+
+          <Card>
+            <EmptyState
+              icon={FileCheck2}
+              title="No screening selected"
+              description="Screen a document or open a record from Screening History to see its OCR fields, tampering evidence, model score and review priority."
+              action={
+                <div className="button-row">
+                  <button className="btn btn-primary btn-sm" onClick={() => navigate("Document Screening")}>
+                    Screen a document
+                  </button>
+                  <button className="btn btn-secondary btn-sm" onClick={() => navigate("Screening History")}>
+                    Open history
+                  </button>
+                </div>
+              }
+            />
+          </Card>
+        </div>
+      );
+    }
+
+    const review = result.risk_assessment;
+
+    return (
+      <div className="page">
+        <header className="page-head">
+          <div>
+            <span className="eyebrow">SCREENING RESULTS</span>
+            <h1>{result.file_name || "Screening report"}</h1>
+            <p>
+              {result.document_type || "Identity Document"} · screened{" "}
+              {formatDateTime(result.created_at)} · record #{result.id}
+            </p>
+          </div>
+
+          <div className="page-actions">
+            <button
+              className="btn btn-secondary"
+              onClick={() => {
+                setReportId(String(result.id));
+                setReportDetail(result);
+                navigate("Reports");
+              }}
+            >
+              <FileText size={16} /> Report
+            </button>
+            <button
+              className="btn btn-danger-ghost"
+              onClick={() => setDeleteTarget({ id: result.id, file_name: result.file_name })}
+            >
+              <Trash2 size={16} /> Delete
+            </button>
+          </div>
+        </header>
+
+        <div className="result-summary">
+          <div className="summary-item">
+            <span>Status</span>
+            <Badge tone={statusTone(result.status)}>{result.status}</Badge>
+          </div>
+          <div className="summary-item">
+            <span>Review priority</span>
+            <Badge tone={review ? reviewTone(review.level) : "neutral"}>
+              {review ? `${reviewLabel(review.level)} · ${review.score ?? "—"}/100` : "Not available"}
+            </Badge>
+          </div>
+          <div className="summary-item">
+            <span>Tampering indicators</span>
+            <Badge tone={result.tampering ? assessmentTone(result.tampering.assessment) : "neutral"}>
+              {result.tampering ? assessmentLabel(result.tampering.assessment) : "Not run"}
+            </Badge>
+          </div>
+          <div className="summary-item">
+            <span>Attack indicator</span>
+            <Badge tone={attackTone(result.attack_indicator)}>
+              {attackLabel(result.attack_indicator)}
+            </Badge>
+          </div>
+          <div className="summary-item">
+            <span>File</span>
+            <strong className="summary-value">
+              {result.file_type || "image"} · {formatBytes(result.file_size)}
+            </strong>
+          </div>
+        </div>
+
+        <div className="grid grid-results">
+          <Card title="Document" subtitle="Preview of the screened file" icon={FileText}>
+            {previewUrl && result.id ? (
+              <div className="document-preview">
+                <img src={previewUrl} alt="Screened document preview" />
+              </div>
+            ) : (
+              <div className="document-placeholder">
+                <FileSearch size={26} />
+                <strong>Preview unavailable</strong>
+                <p>
+                  No stored image is available for this record. Open the
+                  original file to compare it with these findings.
+                </p>
+              </div>
+            )}
+
+            {result.remarks && (
+              <Note tone="warning" icon={AlertTriangle}>
+                {result.remarks}
+              </Note>
+            )}
+          </Card>
+
+          <Card title="Module status" subtitle="What ran for this screening" icon={Cpu}>
+            <ul className="module-list">
+              <li className="module-row">
+                <span className="module-icon">
+                  <ScanLine size={17} />
+                </span>
+                <span className="module-text">
+                  <strong>OCR extraction</strong>
+                  <small>Fields and raw text</small>
+                </span>
+                <Badge tone={result.ocr ? "success" : "neutral"}>
+                  {result.ocr ? "Completed" : "Not run"}
+                </Badge>
+              </li>
+              <li className="module-row">
+                <span className="module-icon">
+                  <ShieldAlert size={17} />
+                </span>
+                <span className="module-text">
+                  <strong>Tampering indicators</strong>
+                  <small>Measurable image signals</small>
+                </span>
+                <Badge tone={result.tampering ? "success" : "neutral"}>
+                  {result.tampering ? "Completed" : "Not run"}
+                </Badge>
+              </li>
+              <li className="module-row">
+                <span className="module-icon">
+                  <Cpu size={17} />
+                </span>
+                <span className="module-text">
+                  <strong>Attack indicator</strong>
+                  <small>Experimental ONNX model</small>
+                </span>
+                <Badge tone={attackTone(result.attack_indicator)}>
+                  {attackLabel(result.attack_indicator)}
+                </Badge>
+              </li>
+              <li className="module-row">
+                <span className="module-icon">
+                  <FileCheck2 size={17} />
+                </span>
+                <span className="module-text">
+                  <strong>Review priority</strong>
+                  <small>Rule-based triage</small>
+                </span>
+                <Badge tone={review ? "success" : "neutral"}>
+                  {review ? `${review.score ?? "—"}/100` : "Not run"}
+                </Badge>
+              </li>
+              <li className="module-row is-planned">
+                <span className="module-icon">
+                  <Globe size={17} />
+                </span>
+                <span className="module-text">
+                  <strong>Issuer verification</strong>
+                  <small>Not implemented</small>
+                </span>
+                <Badge tone="neutral">Future scope</Badge>
+              </li>
+              <li className="module-row is-planned">
+                <span className="module-icon">
+                  <ScanFace size={17} />
+                </span>
+                <span className="module-text">
+                  <strong>Face match / liveness</strong>
+                  <small>Not implemented</small>
+                </span>
+                <Badge tone="neutral">Future scope</Badge>
+              </li>
+            </ul>
+
+            <Note tone="info" icon={ShieldCheck}>
+              No module issues an authenticity verdict. Compare every finding
+              with the issuing authority's record.
+            </Note>
+          </Card>
+        </div>
+
+        <div className="grid grid-two">
+          <Card title="Review priority" subtitle="Why this document is in the queue" icon={ShieldAlert}>
+            <ReviewGauge score={review?.score ?? null} />
+            <ReviewPriorityCard assessment={review} />
+          </Card>
+
+          <Card title="Tampering evidence" subtitle="Measured indicators, not proof" icon={Activity}>
+            {result.tampering ? (
+              <>
+                <div className="kv-grid">
+                  {[
+                    ["Assessment", assessmentLabel(result.tampering.assessment)],
+                    [
+                      "Noise level",
+                      typeof result.tampering.details?.indicators?.noise_level === "number"
+                        ? result.tampering.details.indicators.noise_level.toFixed(2)
+                        : "—"
+                    ],
+                    [
+                      "JPEG blockiness",
+                      typeof result.tampering.details?.indicators?.blockiness === "number"
+                        ? result.tampering.details.indicators.blockiness.toFixed(2)
+                        : "—"
+                    ],
+                    [
+                      "ELA max block score",
+                      typeof result.tampering.details?.indicators?.ela_max_block_score === "number"
+                        ? result.tampering.details.indicators.ela_max_block_score.toFixed(2)
+                        : "—"
+                    ],
+                    [
+                      "Local anomaly regions",
+                      result.tampering.details?.indicators?.local_anomaly_count ?? "—"
+                    ],
+                    [
+                      "Edge density",
+                      typeof result.tampering.details?.indicators?.edge_density === "number"
+                        ? result.tampering.details.indicators.edge_density.toFixed(2)
+                        : "—"
+                    ]
+                  ].map(([label, value]) => (
+                    <div className="kv" key={label}>
+                      <span>{label}</span>
+                      <strong>{value}</strong>
+                    </div>
+                  ))}
+                </div>
+
+                {result.tampering.details?.warnings?.length > 0 && (
+                  <ul className="bullet-list">
+                    {result.tampering.details.warnings.map((warning, index) => (
+                      <li key={index}>{warning}</li>
+                    ))}
+                  </ul>
+                )}
+
+                <Note tone="info" icon={Info}>
+                  {result.notices?.tampering}
+                </Note>
+              </>
+            ) : (
+              <EmptyState
+                icon={AlertTriangle}
+                title="Tampering analysis unavailable"
+                description="This screening has no stored tampering result. Check the remarks and re-run the screening."
+              />
+            )}
+          </Card>
+        </div>
+
+        <ScreeningFindings result={result} />
+      </div>
+    );
+  }
+
+  /* Page: OCR Extraction ---------------------------------------------- */
+
+  function renderOcr() {
+    const ocr = result?.ocr;
     const parsed = ocr?.extracted_fields;
     const fields = parsed?.fields ? Object.values(parsed.fields) : [];
     const missing = parsed?.missing || [];
 
-    const placeholderFields = [
-      "Full Name",
-      "Document Number",
-      "Date of Birth",
-      "Document Type",
-      "Issue Date",
-      "Expiry Date",
-      "Address"
-    ];
-
     return (
-      <div className="two-column">
-        <Panel
-          title="Document Source"
-          subtitle="Select an image for text extraction"
-          icon={FileText}
-        >
-          <UploadBox
-            label="Upload document for OCR"
-            imageOnly
-            file={documentFile}
-            onFile={setDocumentFile}
-          />
+      <div className="page">
+        <header className="page-head">
+          <div>
+            <span className="eyebrow">OCR EXTRACTION</span>
+            <h1>Extracted document fields</h1>
+            <p>
+              Text and structured fields read by Tesseract during the selected
+              screening. Absence of a field is not evidence of forgery.
+            </p>
+          </div>
 
-          <button
-            className="primary-btn full-width"
-            disabled={!documentFile || scanning}
-            onClick={runScreening}
+          <div className="page-actions">
+            <button className="btn btn-secondary" onClick={() => navigate("Screening History")}>
+              <History size={16} /> Choose record
+            </button>
+          </div>
+        </header>
+
+        <div className="grid grid-two">
+          <Card title="Source" subtitle="Screen a document to extract text" icon={UploadCloud}>
+            <UploadDropzone
+              file={documentFile}
+              previewUrl={previewUrl}
+              onSelect={selectFile}
+              onClear={clearFile}
+              disabled={scanning}
+            />
+
+            <button
+              className="btn btn-primary btn-block"
+              disabled={!documentFile || scanning}
+              onClick={runScreening}
+            >
+              {scanning ? <Spinner label="Extracting…" /> : "Run screening"}
+            </button>
+
+            <Note tone="info" icon={Info}>
+              OCR runs as part of the full screening, and the result is saved to
+              your history.
+            </Note>
+          </Card>
+
+          <Card
+            title={result?.file_name || "No record selected"}
+            subtitle="Structured data from the last OCR result"
+            icon={ScanLine}
           >
-            <ScanLine size={18} />
-            {scanning ? "Extracting..." : "Extract Text"}
-          </button>
+            {!ocr && (
+              <EmptyState
+                icon={ScanLine}
+                title="No OCR result selected"
+                description="Screen a document or open a saved record to view its extracted fields."
+              />
+            )}
 
-          <div className="info-box">
-            <Cpu size={20} />
-            OCR runs as part of the full screening, and the result
-            is saved to your history.
-          </div>
-        </Panel>
+            {ocr && fields.length === 0 && missing.length === 0 && (
+              <Note tone="warning" icon={AlertTriangle}>
+                OCR returned no fields for this document.
+              </Note>
+            )}
 
-        <Panel
-          title="Extracted Information"
-          subtitle="Structured document data"
-          icon={ScanLine}
-        >
-          {!ocr &&
-            placeholderFields.map(field => (
-              <div className="data-field" key={field}>
-                <label>{field}</label>
-                <div>Awaiting extraction</div>
+            {ocr && (fields.length > 0 || missing.length > 0) && (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Field</th>
+                      <th>Value</th>
+                      <th>Confidence</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {fields.map(field => (
+                      <tr key={field.name}>
+                        <td className="cell-strong">{field.label || field.name}</td>
+                        <td>{field.value}</td>
+                        <td>
+                          {typeof field.confidence === "number"
+                            ? field.confidence <= 1
+                              ? `${(field.confidence * 100).toFixed(0)}%`
+                              : `${field.confidence.toFixed(0)} / 100`
+                            : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                    {missing.map(name => (
+                      <tr key={`missing-${name}`} className="row-muted">
+                        <td className="cell-strong">{name}</td>
+                        <td colSpan={2}>Not found in the extracted text</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            ))}
+            )}
 
-          {ocr &&
-            fields.map(field => (
-              <div className="data-field" key={field.name}>
-                <label>{prettyLabel(field.name)}</label>
-                <div>{field.value}</div>
-              </div>
-            ))}
+            {ocr && typeof ocr.confidence_score === "number" && (
+              <p className="muted small">
+                Mean OCR confidence: {ocr.confidence_score.toFixed(1)} / 100
+              </p>
+            )}
 
-          {ocr &&
-            missing.map(name => (
-              <div className="data-field" key={`missing-${name}`}>
-                <label>{prettyLabel(name)}</label>
-                <div>Not found</div>
-              </div>
-            ))}
+            {ocr?.extracted_text && (
+              <details className="disclosure">
+                <summary>Raw OCR text</summary>
+                <pre>{ocr.extracted_text}</pre>
+              </details>
+            )}
 
-          {ocr && (
-            <div className="data-field">
-              <label>Raw OCR Text</label>
-              <div style={{ whiteSpace: "pre-wrap" }}>
-                {ocr.extracted_text || "No text detected"}
-              </div>
-            </div>
-          )}
-
-          {ocr && typeof ocr.confidence_score === "number" && (
-            <div className="data-field">
-              <label>Mean OCR Confidence</label>
-              <div>{ocr.confidence_score.toFixed(1)} (Tesseract, 0-100)</div>
-            </div>
-          )}
-
-          <div className="info-box">
-            <Cpu size={20} />
-            {ocr
-              ? screeningResult.notices.ocr
-              : "OCR data will appear here after a screening is run."}
-          </div>
-        </Panel>
+            {ocr && <Note tone="info" icon={Info}>{result.notices?.ocr}</Note>}
+          </Card>
+        </div>
       </div>
     );
   }
 
-  /* FACE VERIFICATION */
+  /* Page: Fraud & Risk Intelligence ----------------------------------- */
 
-  function renderFace() {
+  function renderRisk() {
+    const review = result?.risk_assessment;
+    const weights = review?.weights;
+    const priorityQueue = records
+      .filter(record => record.review_level === "high" || record.review_level === "medium")
+      .slice(0, 4);
+
     return (
-      <>
-        <div className="feature-banner">
-          <Fingerprint size={48} />
-
+      <div className="page">
+        <header className="page-head">
           <div>
-            <h2>Biometric Identity Verification</h2>
-
+            <span className="eyebrow">FRAUD &amp; RISK INTELLIGENCE</span>
+            <h1>Review-priority triage</h1>
             <p>
-              Compare an identity photograph with an uploaded
-              image or live camera capture.
+              A transparent rule engine ranks documents for human review from
+              the modules that actually ran. It is not a fraud probability.
             </p>
           </div>
-        </div>
 
-        <div className="two-column">
-          <Panel
-            title="Identity Photograph"
-            subtitle="Upload the photograph from an identity document"
-            icon={User}
-          >
-            <UploadBox
-              label="Upload identity photograph"
-              imageOnly
-              file={identityPhoto}
-              onFile={setIdentityPhoto}
-            />
-
-            {identityPhoto && (
-              <div className="info-box">
-                <CheckCircle2 size={18} />
-                Identity photograph selected.
-              </div>
-            )}
-          </Panel>
-
-          <Panel
-            title="Live / Reference Photograph"
-            subtitle="Upload a selfie or capture one using your camera"
-            icon={Camera}
-          >
-            <UploadBox
-              label="Upload reference image"
-              imageOnly
-              file={selfie}
-              onFile={setSelfie}
-            />
-
-            <div className="camera-divider">
-              <span>OR CAPTURE LIVE</span>
-            </div>
-
-            <button
-              className="primary-btn full-width"
-              onClick={() => setCameraOpen(true)}
-            >
-              <Camera size={20} />
-              {selfie ? "Retake Selfie" : "Open Live Camera"}
+          <div className="page-actions">
+            <button className="btn btn-secondary" onClick={() => navigate("Screening History")}>
+              <History size={16} /> Choose record
             </button>
+          </div>
+        </header>
 
-            {selfie && (
-              <div className="info-box">
-                <CheckCircle2 size={18} />
-                Reference photograph selected.
-              </div>
-            )}
-          </Panel>
+        <Note tone="warning" icon={AlertTriangle}>
+          <strong>Not a fraud score.</strong> Review priority is the sum of fixed
+          rule weights for the evidence available. A high value means “review
+          first”, not “forged”; a low value is not a clearance.
+        </Note>
+
+        <div className="stat-grid">
+          <StatCard
+            label="High priority"
+            value={stats?.high_review ?? 0}
+            note="Score 60–100"
+            icon={ShieldAlert}
+            tone="red"
+          />
+          <StatCard
+            label="Medium priority"
+            value={stats?.medium_review ?? 0}
+            note="Score 25–59"
+            icon={Clock}
+            tone="amber"
+          />
+          <StatCard
+            label="Low priority"
+            value={stats?.low_review ?? 0}
+            note="Score 0–24, still not a clearance"
+            icon={CheckCircle2}
+            tone="green"
+          />
+          <StatCard
+            label="Average review score"
+            value={stats?.average_review_score ?? "—"}
+            note="Mean of saved rule-based scores"
+            icon={BarChart3}
+            tone="blue"
+          />
         </div>
 
-        <Panel
-          title="Biometric Analysis"
-          subtitle="Face similarity and verification results"
-          icon={ScanFace}
-        >
-          <div className="biometric-result">
-            <div className="face-target">
-              <ScanFace size={70} strokeWidth={1} />
+        <div className="grid grid-two">
+          <Card title="Distribution" subtitle="All saved screenings" icon={BarChart3}>
+            <ReviewDistribution stats={stats} />
+            <div className="kv-grid kv-grid-2">
+              <div className="kv">
+                <span>Attack indicator at/above threshold</span>
+                <strong>{stats?.attack_above_threshold ?? 0}</strong>
+              </div>
+              <div className="kv">
+                <span>Attack indicator computed</span>
+                <strong>{stats?.attack_available ?? 0}</strong>
+              </div>
             </div>
 
             <div>
-              <h2>-- %</h2>
-              <p>Face similarity score</p>
-              <span className="tag amber">Not analyzed</span>
+              <p className="mini-label">Level thresholds</p>
+              <ul className="kv-list">
+                <li>
+                  <span>
+                    <i className="dot dot-low" /> Low review priority
+                  </span>
+                  <strong>0 – 24</strong>
+                </li>
+                <li>
+                  <span>
+                    <i className="dot dot-medium" /> Medium review priority
+                  </span>
+                  <strong>25 – 59</strong>
+                </li>
+                <li>
+                  <span>
+                    <i className="dot dot-high" /> High review priority
+                  </span>
+                  <strong>60 – 100</strong>
+                </li>
+              </ul>
             </div>
-          </div>
 
-          <button
-            className="primary-btn full-width"
-            disabled
-          >
-            <ScanFace size={19} />
-            Face Matching Not Yet Available
-          </button>
+            {priorityQueue.length > 0 && (
+              <div>
+                <p className="mini-label">Next in the queue</p>
+                <ul className="kv-list">
+                  {priorityQueue.map(record => (
+                    <li key={record.id}>
+                      <span className="queue-name">{record.file_name || `#${record.id}`}</span>
+                      <button className="link-btn" onClick={() => openRecord(record)}>
+                        {reviewLabel(record.review_level)} · {record.review_score ?? "—"}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
-          <div className="info-box">
-            <Lock size={19} />
-            Camera capture is available. Face matching and liveness
-            detection are not implemented in the backend yet, so no
-            similarity score is produced.
-          </div>
-        </Panel>
-      </>
-    );
-  }
-
-  /* RISK ASSESSMENT */
-
-  function renderRisk() {
-    return (
-      <>
-        <div className="feature-banner">
-          <ShieldAlert size={48} />
-
-          <div>
-            <h2>Fraud & Risk Intelligence</h2>
-            <p>
-              Review potential identity inconsistencies and
-              document anomalies.
+            <p className="muted small">
+              Every screening stores the exact weights used, so an older record
+              keeps the triage that produced it.
             </p>
-          </div>
-        </div>
+          </Card>
 
-        <div className="two-column">
-          <Panel
-            title="Overall Risk Score"
-            subtitle="Combined screening assessment"
-            icon={Activity}
-          >
-            <RiskGauge caption="Risk scoring not implemented yet" />
-          </Panel>
-
-          <Panel
-            title="Risk Indicators"
-            subtitle="Individual analysis components"
+          <Card
+            title={result ? result.file_name : "No record selected"}
+            subtitle="Breakdown for the selected screening"
             icon={ShieldAlert}
           >
-            {[
-              ["Document Authenticity", "Not available"],
-              ["Text Consistency", "Not available"],
-              [
-                "Image Manipulation",
-                screeningResult?.tampering
-                  ? assessmentLabel(screeningResult.tampering.assessment)
-                  : "Pending"
-              ],
-              ["Face Similarity", "Not implemented"],
-              ["Identity Consistency", "Not implemented"]
-            ].map(([name, status]) => (
-              <div className="risk-indicator" key={name}>
-                <div>
-                  <span>{name}</span>
-                  <small>{status}</small>
-                </div>
-
-                <div className="progress-track">
-                  <div style={{ width: "0%" }} />
-                </div>
+            {!review ? (
+              <EmptyState
+                icon={ShieldAlert}
+                title="No review assessment"
+                description="Open a screening from history to see its stored review priority and the rules that contributed."
+                action={
+                  <button className="btn btn-secondary btn-sm" onClick={() => navigate("Screening History")}>
+                    Open history
+                  </button>
+                }
+              />
+            ) : (
+              <div className="risk-selected">
+                <ReviewGauge score={review.score} />
+                <ReviewPriorityCard assessment={review} />
               </div>
-            ))}
-          </Panel>
+            )}
+          </Card>
         </div>
 
-        <Panel
-          title="Fraud Analysis Report"
-          subtitle="Detailed screening findings"
-          icon={FileSearch}
+        <Card
+          title="Published rule weights"
+          subtitle="Every contribution is visible and auditable"
+          icon={FileText}
         >
-          <div className="empty-state">
-            <ShieldAlert size={44} />
-            <h3>No risk assessment available</h3>
-            <p>
-              {screeningResult
-                ? "Risk scoring is not implemented yet, so no risk assessment is produced. Tampering results are on the Document Screening page."
-                : "Complete a screening to see findings."}
+          {weights ? (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Signal</th>
+                    <th>Condition</th>
+                    <th>Points</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Object.entries(weights).map(([key, value]) => (
+                    <tr key={key}>
+                      <td className="cell-strong">
+                        {key === "maximum_score"
+                          ? "Maximum score (cap)"
+                          : key
+                              .replace(/^tampering_/, "Tampering: ")
+                              .replace(/^attack_/, "Attack indicator: ")
+                              .replace(/^ocr_/, "OCR: ")
+                              .replace(/_/g, " ")}
+                      </td>
+                      <td>
+                        {key === "maximum_score"
+                          ? "Score is capped at this value"
+                          : key.startsWith("tampering_")
+                            ? "Tampering assessment is this state"
+                            : key.startsWith("attack_")
+                              ? "Attack indicator is this state"
+                              : key === "ocr_ok"
+                                ? "Text extracted and parsed"
+                                : key === "ocr_no_text"
+                                  ? "No readable text found"
+                                  : "OCR did not complete"}
+                      </td>
+                      <td>{key === "maximum_score" ? value : `+${value}`}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="muted small">
+              Rule weights are stored with each screening. Open a record to see
+              the exact values used.
             </p>
+          )}
 
-            <button
-              className="primary-btn"
-              onClick={() => navigate("Document Screening")}
-            >
-              Go to Document Screening
-            </button>
-          </div>
-        </Panel>
-      </>
-    );
-  }
-
-  /* DATABASE-CONNECTED PROFILE */
-
-  function renderProfile() {
-    return (
-      <>
-        <div className="profile-banner">
-          <div className="profile-banner-grid" />
-
-          <div className="large-avatar">
-            {username.slice(0, 2).toUpperCase()}
-          </div>
-
-          <div className="profile-banner-info">
-            <span className="tag purple-tag">
-              WORKSPACE OPERATOR
-            </span>
-
-            <h1>{profile.name}</h1>
-            <p>{profile.email}</p>
-
-            <span className="profile-online">
-              <span className="live-dot" />
-              Active Session
-            </span>
-          </div>
-        </div>
-
-        <div className="two-column">
-          <Panel
-            title="Personal Information"
-            subtitle="View and update your profile details"
-            icon={User}
-          >
-            <form onSubmit={saveProfile}>
-
-              <div className="profile-field">
-                <label htmlFor="profile-name">Full Name</label>
-
-                <div className="input-wrap">
-                  <User size={18} />
-
-                  <input
-                    id="profile-name"
-                    required
-                    maxLength={100}
-                    value={profileDraft.name}
-                    placeholder="Enter your full name"
-                    onChange={e => setProfileDraft({
-                      ...profileDraft,
-                      name: e.target.value
-                    })}
-                  />
-                </div>
-              </div>
-
-              <div className="profile-field">
-                <label htmlFor="profile-email">Email Address</label>
-
-                <div className="input-wrap">
-                  <Mail size={18} />
-
-                  <input
-                    id="profile-email"
-                    type="email"
-                    value={profileDraft.email}
-                    readOnly
-                  />
-                </div>
-
-                <small className="muted">
-                  Registered email cannot be changed here.
-                </small>
-              </div>
-
-              <div className="profile-field">
-                <label htmlFor="profile-phone">Phone Number</label>
-
-                <div className="input-wrap">
-                  <User size={18} />
-
-                  <input
-                    id="profile-phone"
-                    type="tel"
-                    maxLength={20}
-                    value={profileDraft.phone}
-                    placeholder="Enter phone number"
-                    onChange={e => setProfileDraft({
-                      ...profileDraft,
-                      phone: e.target.value
-                    })}
-                  />
-                </div>
-              </div>
-
-              <div className="profile-field">
-                <label htmlFor="profile-org">
-                  Organization / University
-                </label>
-
-                <div className="input-wrap">
-                  <Globe size={18} />
-
-                  <input
-                    id="profile-org"
-                    maxLength={150}
-                    value={profileDraft.organization}
-                    placeholder="Enter organization"
-                    onChange={e => setProfileDraft({
-                      ...profileDraft,
-                      organization: e.target.value
-                    })}
-                  />
-                </div>
-              </div>
-
-              <div className="profile-field">
-                <label>Workspace Role</label>
-
-                <div className="input-wrap">
-                  <ShieldCheck size={18} />
-                  <input value="System Operator" readOnly />
-                </div>
-              </div>
-
-              <button
-                className="primary-btn full-width"
-                type="submit"
-                disabled={profileSaving || loggingOut}
-              >
-                <CheckCircle2 size={18} />
-
-                {profileSaving ? "Saving..." : "Save Profile"}
-              </button>
-
-              <button
-                type="button"
-                className="secondary-btn full-width"
-                disabled={profileSaving}
-                onClick={() => setProfileDraft({ ...profile })}
-              >
-                Reset Changes
-              </button>
-            </form>
-          </Panel>
-
-          <div className="profile-side">
-            <Panel
-              title="Account Overview"
-              subtitle="Your workspace information"
-              icon={ShieldCheck}
-            >
-              <div className="status-row">
-                <span>Account Type</span>
-                <span className="tag purple-tag">Operator</span>
-              </div>
-
-              <div className="status-row">
-                <span>Session Status</span>
-                <span className="tag teal">Active</span>
-              </div>
-
-              <div className="status-row">
-                <span>Member Since</span>
-                <span>{profile.joined}</span>
-              </div>
-
-              <div className="status-row">
-                <span>Authentication</span>
-                <span className="tag teal">JWT</span>
-              </div>
-
-              <div className="status-row">
-                <span>Profile Storage</span>
-                <span className="tag teal">SQLite</span>
-              </div>
-
-              <div className="status-row">
-                <span>Saved Screenings</span>
-                <strong>
-                  {screeningStats ? screeningStats.total : records.length}
-                </strong>
-              </div>
-            </Panel>
-
-            <Panel
-              title="Account Security"
-              subtitle="Manage your current session"
-              icon={Lock}
-            >
-              <div className="info-box">
-                <ShieldCheck size={22} />
-                Your profile is stored in the backend database.
-                Your account session uses JWT authentication.
-              </div>
-
-              <button
-                className="logout-btn full-width"
-                onClick={() => setLogoutOpen(true)}
-              >
-                <LogOut size={18} />
-                Sign Out of Account
-              </button>
-            </Panel>
-          </div>
-        </div>
-      </>
-    );
-  }
-
-  /* SETTINGS */
-
-  function renderSettings() {
-    return (
-      <div className="two-column">
-        <Panel
-          title="Workspace Preferences"
-          subtitle="Customize your interface"
-          icon={Settings}
-        >
-          <div className="status-row">
-            <span>Interface Theme</span>
-            <span className="tag purple-tag">Cybersecurity Dark</span>
-          </div>
-
-          <div className="status-row">
-            <span>Interface Animations</span>
-
-            <button
-              className={`toggle ${animations ? "enabled" : ""}`}
-              role="switch"
-              aria-checked={animations}
-              aria-label="Interface animations"
-              onClick={() => setAnimations(!animations)}
-            >
-              <span />
-            </button>
-          </div>
-
-          <div className="status-row">
-            <span>Application Version</span>
-            <span>3.0.0</span>
-          </div>
-
-          <div className="status-row">
-            <span>Operator</span>
-            <span>{username}</span>
-          </div>
-
-          <button
-            className="secondary-btn full-width"
-            onClick={() => navigate("My Profile")}
-          >
-            <User size={18} />
-            Manage My Profile
-          </button>
-
-          <button
-            className="secondary-btn full-width"
-            onClick={() => {
-              setDocumentFile(null);
-              setIdentityPhoto(null);
-              setSelfie(null);
-              setScreeningResult(null);
-              setNotice(
-                "Selected files and on-screen results cleared. Saved screenings remain in your history."
-              );
-            }}
-          >
-            Clear Selected Files
-          </button>
-        </Panel>
-
-        <Panel
-          title="Backend Configuration"
-          subtitle="FastAPI service connection"
-          icon={Database}
-        >
-          <label className="field-label">
-            Backend Health Check URL
-          </label>
-
-          <div className="input-wrap">
-            <Globe size={18} />
-
-            <input
-              value={apiUrl}
-              onChange={e => setApiUrl(e.target.value)}
-            />
-          </div>
-
-          <div className="status-row">
-            <span>Connection Status</span>
-
-            <span className={`tag ${backendStatus === "Connected" ? "teal" : "amber"}`}>
-              {backendStatus}
-            </span>
-          </div>
-
-          <button
-            className="primary-btn full-width"
-            onClick={checkBackend}
-          >
-            <RefreshCw size={18} />
-            Test Connection
-          </button>
-
-          <div className="info-box">
-            <Lock size={19} />
-            Authentication uses the fixed backend URL in authApi.js.
-            Screening requests use the same URL; this field only affects the health check.
-          </div>
-        </Panel>
+          <Note tone="info" icon={Info}>
+            A module that produced no result adds an “unknown” contribution
+            instead of silently improving or worsening the score. Decisions rest
+            with a qualified reviewer.
+          </Note>
+        </Card>
       </div>
     );
   }
 
-  /* AUTHENTICATION LOADING */
+  /* Page: Screening History ------------------------------------------- */
+
+  function renderHistory() {
+    return (
+      <div className="page">
+        <header className="page-head">
+          <div>
+            <span className="eyebrow">SCREENING HISTORY</span>
+            <h1>Saved screenings</h1>
+            <p>
+              Every record belongs to your account and stores the module outputs
+              and review priority saved at screening time.
+            </p>
+          </div>
+
+          <div className="page-actions">
+            <button
+              className="btn btn-secondary"
+              onClick={() => refreshData()}
+              disabled={refreshing}
+            >
+              {refreshing ? <Spinner label="Refreshing" /> : <><RefreshCw size={16} /> Refresh</>}
+            </button>
+            <button className="btn btn-primary" onClick={() => navigate("Document Screening")}>
+              <Plus size={16} /> New screening
+            </button>
+          </div>
+        </header>
+
+        <Card>
+          <div className="toolbar">
+            <div className="search-field">
+              <Search size={16} />
+              <input
+                value={search}
+                onChange={event => setSearch(event.target.value)}
+                placeholder="Search by file name, type or status"
+                aria-label="Search screenings"
+              />
+              {search && (
+                <button className="icon-btn" aria-label="Clear search" onClick={() => setSearch("")}>
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
+            <label className="filter-field">
+              <span>Status</span>
+              <select value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
+                <option value="all">All</option>
+                <option value="Completed">Completed</option>
+                <option value="Failed">Failed</option>
+              </select>
+            </label>
+
+            <label className="filter-field">
+              <span>Review</span>
+              <select value={reviewFilter} onChange={event => setReviewFilter(event.target.value)}>
+                <option value="all">All</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+                <option value="unavailable">Not available</option>
+              </select>
+            </label>
+
+            <span className="toolbar-count">
+              {filteredRecords.length} of {records.length} records
+            </span>
+          </div>
+
+          {dataLoading ? (
+            <Skeleton rows={6} />
+          ) : filteredRecords.length === 0 ? (
+            <EmptyState
+              icon={History}
+              title={records.length === 0 ? "No screenings saved" : "No records match these filters"}
+              description={
+                records.length === 0
+                  ? "Run your first screening to build a review history."
+                  : "Adjust the search or filters to see more records."
+              }
+              action={
+                records.length === 0 ? (
+                  <button className="btn btn-primary btn-sm" onClick={() => navigate("Document Screening")}>
+                    Screen a document
+                  </button>
+                ) : (
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setSearch("");
+                      setStatusFilter("all");
+                      setReviewFilter("all");
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                )
+              }
+            />
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Document</th>
+                    <th>Type</th>
+                    <th>Date</th>
+                    <th>Review priority</th>
+                    <th>Status</th>
+                    <th className="cell-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredRecords.map(record => (
+                    <tr key={record.id}>
+                      <td>
+                        <button className="table-link" onClick={() => openRecord(record)}>
+                          {record.file_name || `Screening #${record.id}`}
+                        </button>
+                        <small className="cell-sub">Record #{record.id}</small>
+                      </td>
+                      <td>{record.document_type || "Identity Document"}</td>
+                      <td className="nowrap">{formatDateTime(record.created_at)}</td>
+                      <td>
+                        {record.review_level ? (
+                          <Badge tone={reviewTone(record.review_level)}>
+                            {reviewLabel(record.review_level)}
+                            {typeof record.review_score === "number"
+                              ? ` · ${record.review_score}`
+                              : ""}
+                          </Badge>
+                        ) : (
+                          <span className="muted">—</span>
+                        )}
+                      </td>
+                      <td>
+                        <Badge tone={statusTone(record.status)}>{record.status}</Badge>
+                      </td>
+                      <td className="cell-right">
+                        <div className="row-actions">
+                          <button className="btn btn-ghost btn-sm" onClick={() => openRecord(record)}>
+                            <ArrowUpRight size={14} /> Open
+                          </button>
+                          <button
+                            className="icon-btn danger-icon"
+                            aria-label={`Delete ${record.file_name || "screening"}`}
+                            onClick={() =>
+                              setDeleteTarget({ id: record.id, file_name: record.file_name })
+                            }
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      </div>
+    );
+  }
+
+  /* Page: Reports ------------------------------------------------------ */
+
+  function reportDetailRows(detail) {
+    const review = detail.risk_assessment;
+    return [
+      ["File name", detail.file_name || "—"],
+      ["Document type", detail.document_type || "—"],
+      ["Screening status", detail.status],
+      ["Screened at", formatDateTime(detail.created_at)],
+      ["Tampering assessment", detail.tampering ? assessmentLabel(detail.tampering.assessment) : "Not run"],
+      [
+        "Attack indicator",
+        detail.attack_indicator
+          ? `${attackLabel(detail.attack_indicator)}${
+              typeof detail.attack_indicator.score === "number"
+                ? ` · score ${detail.attack_indicator.score.toFixed(4)}`
+                : ""
+            }`
+          : "Not run"
+      ],
+      [
+        "Review priority",
+        review ? `${reviewLabel(review.level)} · ${review.score ?? "—"}/100` : "Not available"
+      ],
+      [
+        "OCR mean confidence",
+        typeof detail.ocr?.confidence_score === "number"
+          ? `${detail.ocr.confidence_score.toFixed(1)} / 100`
+          : "—"
+      ]
+    ];
+  }
+
+  function exportSummaryCsv() {
+    if (!stats) return;
+
+    const header = [
+      "Report",
+      "IdentityGuard AI screening summary",
+      `Generated ${new Date().toISOString()}`
+    ];
+    const totals = [
+      ["Total screenings", stats.total],
+      ["Completed", stats.completed],
+      ["Failed", stats.failed],
+      ["High review priority", stats.high_review],
+      ["Medium review priority", stats.medium_review],
+      ["Low review priority", stats.low_review],
+      ["Potential tampering anomalies", stats.potential_anomalies],
+      ["Attack indicator at/above threshold", stats.attack_above_threshold],
+      ["Average review score", stats.average_review_score ?? "n/a"]
+    ];
+
+    const table = [
+      [],
+      ["ID", "File", "Document type", "Status", "Review level", "Review score", "Screened at"],
+      ...records.map(record => [
+        record.id,
+        record.file_name || "",
+        record.document_type || "",
+        record.status,
+        record.review_level || "",
+        record.review_score ?? "",
+        record.created_at || ""
+      ])
+    ];
+
+    downloadFile(
+      `identityguard-summary-${new Date().toISOString().slice(0, 10)}.csv`,
+      toCsv([header, [], ["Metric", "Value"], ...totals, ...table]),
+      "text/csv;charset=utf-8"
+    );
+  }
+
+  function exportReportJson() {
+    if (!reportDetail) return;
+    downloadFile(
+      `identityguard-screening-${reportDetail.id}.json`,
+      JSON.stringify(reportDetail, null, 2),
+      "application/json"
+    );
+  }
+
+  function renderReports() {
+    const detail = reportDetail;
+    const review = detail?.risk_assessment;
+
+    return (
+      <div className="page">
+        <header className="page-head">
+          <div>
+            <span className="eyebrow">REPORTS</span>
+            <h1>Screening reports</h1>
+            <p>
+              Build a printable report from a stored screening, or export a
+              summary of your saved records. Only persisted data is included.
+            </p>
+          </div>
+        </header>
+
+        <Card className="no-print" title="Report builder" subtitle="Select a screening" icon={FileText}>
+          <div className="report-controls">
+            <label className="field">
+              <span>Report type</span>
+              <div className="input">
+                <FileCheck2 size={16} />
+                <select value={reportMode} onChange={event => setReportMode(event.target.value)}>
+                  <option value="screening">Individual screening report</option>
+                  <option value="summary">Screening summary</option>
+                </select>
+              </div>
+            </label>
+
+            {reportMode === "screening" ? (
+              <label className="field">
+                <span>Screening</span>
+                <div className="input">
+                  <Search size={16} />
+                  <select value={reportId} onChange={event => loadReport(event.target.value)}>
+                    <option value="">Select a record…</option>
+                    {records.map(record => (
+                      <option key={record.id} value={record.id}>
+                        #{record.id} · {record.file_name || "Document"} ·{" "}
+                        {formatDate(record.created_at)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </label>
+            ) : null}
+
+            <div className="report-buttons">
+              {reportMode === "screening" ? (
+                <>
+                  <button
+                    className="btn btn-secondary"
+                    onClick={() => window.print()}
+                    disabled={!detail}
+                  >
+                    <Printer size={16} /> Print / save PDF
+                  </button>
+                  <button
+                    className="btn btn-secondary"
+                    onClick={exportReportJson}
+                    disabled={!detail}
+                  >
+                    <Download size={16} /> JSON
+                  </button>
+                </>
+              ) : (
+                <button className="btn btn-secondary" onClick={exportSummaryCsv} disabled={!stats}>
+                  <Download size={16} /> Summary CSV
+                </button>
+              )}
+            </div>
+          </div>
+        </Card>
+
+        {reportMode === "screening" ? (
+          reportLoading ? (
+            <Card className="no-print">
+              <Skeleton rows={6} />
+            </Card>
+          ) : !detail ? (
+            <Card className="no-print">
+              <EmptyState
+                icon={FileText}
+                title="Choose a screening"
+                description="Select a stored screening above to build its report."
+              />
+            </Card>
+          ) : (
+            <article className="report-paper">
+              <header className="report-head">
+                <div className="report-brand">
+                  <span className="brand-mark">
+                    <ShieldCheck size={18} />
+                  </span>
+                  IdentityGuard <em>AI</em>
+                </div>
+                <div className="report-meta">
+                  <strong>Screening report</strong>
+                  <span>Record #{detail.id}</span>
+                  <span>Generated {formatDateTime(new Date().toISOString())}</span>
+                </div>
+              </header>
+
+              <h2 className="report-title">{detail.file_name || "Screening"}</h2>
+              <p className="report-lede">
+                Analysis results for {detail.document_type || "an identity document"}.
+                This report supports a human reviewer; it does not certify the
+                document as genuine or forged.
+              </p>
+
+              <h3>Record details</h3>
+              <table className="report-table">
+                <tbody>
+                  {reportDetailRows(detail).map(([label, value]) => (
+                    <tr key={label}>
+                      <th>{label}</th>
+                      <td>{value}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              {detail.ocr?.extracted_fields?.fields && (
+                <>
+                  <h3>Extracted fields</h3>
+                  <table className="report-table">
+                    <thead>
+                      <tr>
+                        <th>Field</th>
+                        <th>Value</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {Object.values(detail.ocr.extracted_fields.fields).map(field => (
+                        <tr key={field.name}>
+                          <th>{field.label || field.name}</th>
+                          <td>{field.value}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </>
+              )}
+
+              <h3>Review priority</h3>
+              <p className="report-review">
+                <strong>{review ? reviewLabel(review.level) : "Not available"}</strong>
+                {review ? ` · ${review.score ?? "—"} / 100` : ""}
+              </p>
+
+              {review?.components?.length > 0 && (
+                <table className="report-table">
+                  <thead>
+                    <tr>
+                      <th>Signal</th>
+                      <th>Status</th>
+                      <th>Points</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {review.components.map(component => (
+                      <tr key={component.name}>
+                        <th>{String(component.name).replace(/_/g, " ")}</th>
+                        <td>{String(component.status).replace(/_/g, " ")}</td>
+                        <td>+{component.contribution}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+
+              {review?.findings?.length > 0 && (
+                <>
+                  <h3>Findings</h3>
+                  <ul className="report-list">
+                    {review.findings.map((finding, index) => (
+                      <li key={index}>{finding}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+
+              {review?.recommendation && (
+                <>
+                  <h3>Recommendation</h3>
+                  <p>{review.recommendation}</p>
+                </>
+              )}
+
+              <footer className="report-foot">
+                <strong>Important</strong>
+                <p>
+                  {review?.notice ||
+                    "Review priority is rule-based triage, not a fraud probability. No module in this system issues an authenticity verdict. Verify every document against the issuing authority."}
+                </p>
+                <p>
+                  Experimental attack indicator validation: sensitivity 28.1%,
+                  specificity 95.8%. Issuer verification, face matching and
+                  liveness detection are not implemented.
+                </p>
+              </footer>
+            </article>
+          )
+        ) : (
+          <article className="report-paper">
+            <header className="report-head">
+              <div className="report-brand">
+                <span className="brand-mark">
+                  <ShieldCheck size={18} />
+                </span>
+                IdentityGuard <em>AI</em>
+              </div>
+              <div className="report-meta">
+                <strong>Screening summary</strong>
+                <span>{profile.name || "Operator"}</span>
+                <span>Generated {formatDateTime(new Date().toISOString())}</span>
+              </div>
+            </header>
+
+            <h2 className="report-title">Screening activity summary</h2>
+            <p className="report-lede">
+              All figures below are computed from the screenings saved in your
+              account. Nothing is estimated.
+            </p>
+
+            <div className="report-stats">
+              {[
+                ["Total screenings", stats?.total ?? 0],
+                ["Completed", stats?.completed ?? 0],
+                ["Failed", stats?.failed ?? 0],
+                ["High review priority", stats?.high_review ?? 0],
+                ["Medium review priority", stats?.medium_review ?? 0],
+                ["Low review priority", stats?.low_review ?? 0],
+                ["Potential anomalies", stats?.potential_anomalies ?? 0],
+                ["Attack indicator at/above threshold", stats?.attack_above_threshold ?? 0]
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <span>{label}</span>
+                  <strong>{value}</strong>
+                </div>
+              ))}
+            </div>
+
+            <h3>Records</h3>
+            <table className="report-table report-table-compact">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Document</th>
+                  <th>Status</th>
+                  <th>Review</th>
+                  <th>Screened</th>
+                </tr>
+              </thead>
+              <tbody>
+                {records.map(record => (
+                  <tr key={record.id}>
+                    <td>{record.id}</td>
+                    <th>{record.file_name || "Document"}</th>
+                    <td>{record.status}</td>
+                    <td>
+                      {record.review_level
+                        ? `${reviewLabel(record.review_level)} (${record.review_score ?? "—"})`
+                        : "—"}
+                    </td>
+                    <td>{formatDate(record.created_at)}</td>
+                  </tr>
+                ))}
+                {records.length === 0 && (
+                  <tr>
+                    <td colSpan={5}>No screenings saved.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+
+            <footer className="report-foot">
+              <strong>Important</strong>
+              <p>
+                Review priority is rule-based triage, not a fraud probability. No
+                module issues an authenticity verdict. Verify every document
+                against the issuing authority.
+              </p>
+            </footer>
+          </article>
+        )}
+      </div>
+    );
+  }
+
+  /* Page: Face Verification ------------------------------------------- */
+
+  function renderFace() {
+    return (
+      <div className="page">
+        <header className="page-head">
+          <div>
+            <span className="eyebrow">FUTURE SCOPE</span>
+            <h1>Face verification &amp; liveness</h1>
+            <p>
+              Not implemented in this installation. The page documents the
+              intended scope so it is not mistaken for a working capability.
+            </p>
+          </div>
+        </header>
+
+        <div className="grid grid-two">
+          <Card title="What is implemented today" subtitle="Document screening only" icon={CheckCircle2}>
+            <ul className="bullet-list">
+              <li>Image validation and preprocessing for uploaded documents.</li>
+              <li>OCR text extraction with structured field parsing.</li>
+              <li>Tampering indicators and an experimental attack indicator.</li>
+              <li>Explainable review-priority triage stored per screening.</li>
+            </ul>
+
+            <Note tone="info" icon={Info}>
+              Face comparison, selfie capture and liveness checks are not part of
+              the current backend or model.
+            </Note>
+          </Card>
+
+          <Card title="Planned capability" subtitle="Requires a separately validated model" icon={ScanFace}>
+            <ul className="bullet-list">
+              <li>Face detection and embedding comparison between document photo and selfie.</li>
+              <li>Passive liveness and presentation-attack detection.</li>
+              <li>Calibrated thresholds with documented false-match rates.</li>
+              <li>Consent, retention and deletion rules for biometric data.</li>
+            </ul>
+
+            <Note tone="warning" icon={AlertTriangle}>
+              No similarity score is displayed here because none is produced.
+              Showing a placeholder score would misrepresent the system's
+              capability.
+            </Note>
+          </Card>
+        </div>
+      </div>
+    );
+  }
+
+  /* Page: Profile ------------------------------------------------------ */
+
+  function renderProfile() {
+    return (
+      <div className="page">
+        <header className="page-head">
+          <div>
+            <span className="eyebrow">ACCOUNT</span>
+            <h1>{profile.name || "Operator"}</h1>
+            <p>{profile.email}</p>
+          </div>
+        </header>
+
+        <div className="grid grid-two">
+          <Card title="Profile details" subtitle="Stored in the local database" icon={User}>
+            <form onSubmit={saveProfile}>
+              <label className="field">
+                <span>Full name</span>
+                <div className="input">
+                  <User size={16} />
+                  <input
+                    value={profileDraft.name}
+                    onChange={event =>
+                      setProfileDraft({ ...profileDraft, name: event.target.value })
+                    }
+                    maxLength={100}
+                    required
+                  />
+                </div>
+              </label>
+
+              <label className="field">
+                <span>Email address</span>
+                <div className="input">
+                  <Mail size={16} />
+                  <input value={profileDraft.email} readOnly />
+                </div>
+                <small className="muted">The registered email cannot be changed here.</small>
+              </label>
+
+              <label className="field">
+                <span>Phone</span>
+                <div className="input">
+                  <User size={16} />
+                  <input
+                    value={profileDraft.phone}
+                    onChange={event =>
+                      setProfileDraft({ ...profileDraft, phone: event.target.value })
+                    }
+                    type="tel"
+                    maxLength={20}
+                    placeholder="Optional"
+                  />
+                </div>
+              </label>
+
+              <label className="field">
+                <span>Organization</span>
+                <div className="input">
+                  <Globe size={16} />
+                  <input
+                    value={profileDraft.organization}
+                    onChange={event =>
+                      setProfileDraft({ ...profileDraft, organization: event.target.value })
+                    }
+                    maxLength={150}
+                    placeholder="Optional"
+                  />
+                </div>
+              </label>
+
+              <div className="button-row">
+                <button className="btn btn-primary" type="submit" disabled={profileSaving}>
+                  {profileSaving ? <Spinner label="Saving" /> : "Save changes"}
+                </button>
+                <button
+                  className="btn btn-secondary"
+                  type="button"
+                  disabled={profileSaving}
+                  onClick={() => setProfileDraft({ ...profile })}
+                >
+                  Reset
+                </button>
+              </div>
+            </form>
+          </Card>
+
+          <div className="stack">
+            <Card title="Account overview" subtitle="Session and storage" icon={ShieldCheck}>
+              <ul className="kv-list">
+                <li>
+                  <span>Member since</span>
+                  <strong>{profile.joined || "—"}</strong>
+                </li>
+                <li>
+                  <span>Authentication</span>
+                  <strong>JWT session</strong>
+                </li>
+                <li>
+                  <span>Profile storage</span>
+                  <strong>SQLite (local)</strong>
+                </li>
+                <li>
+                  <span>Saved screenings</span>
+                  <strong>{stats?.total ?? records.length}</strong>
+                </li>
+              </ul>
+            </Card>
+
+            <Card title="Session" subtitle="End your current session" icon={Lock}>
+              <p className="muted small">
+                Signing out clears the local session token. Saved screenings and
+                your profile remain in the database.
+              </p>
+              <button className="btn btn-secondary btn-block" onClick={() => setLogoutOpen(true)}>
+                <LogOut size={16} /> Sign out
+              </button>
+            </Card>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* Page: Settings ----------------------------------------------------- */
+
+  function renderSettings() {
+    return (
+      <div className="page">
+        <header className="page-head">
+          <div>
+            <span className="eyebrow">SETTINGS</span>
+            <h1>Workspace settings</h1>
+            <p>Interface and backend connection for this local installation.</p>
+          </div>
+        </header>
+
+        <div className="grid grid-two">
+          <Card title="Interface" subtitle="Display preferences" icon={Settings}>
+            <div className="setting-row">
+              <div>
+                <strong>Interface animations</strong>
+                <small>Transitions on panels and charts</small>
+              </div>
+              <button
+                className={`switch ${animations ? "on" : ""}`}
+                role="switch"
+                aria-checked={animations}
+                aria-label="Interface animations"
+                onClick={() => setAnimations(!animations)}
+              >
+                <span />
+              </button>
+            </div>
+
+            <div className="setting-row">
+              <div>
+                <strong>Application version</strong>
+                <small>Frontend 1.2.0 · API 1.1.0</small>
+              </div>
+              <Badge tone="neutral">v1.2.0</Badge>
+            </div>
+
+            <div className="setting-row">
+              <div>
+                <strong>Signed in as</strong>
+                <small>{profile.email}</small>
+              </div>
+              <button className="btn btn-secondary btn-sm" onClick={() => navigate("My Profile")}>
+                Manage profile
+              </button>
+            </div>
+
+            <div className="setting-row">
+              <div>
+                <strong>Clear this session's selection</strong>
+                <small>Removes the selected file and open result only</small>
+              </div>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  clearFile();
+                  setResult(null);
+                  notify("Selected file and open result cleared. Saved screenings remain.", "info");
+                }}
+              >
+                Clear
+              </button>
+            </div>
+          </Card>
+
+          <Card title="Backend connection" subtitle="FastAPI service health" icon={Database}>
+            <div className="setting-row">
+              <div>
+                <strong>API base</strong>
+                <small>Same-origin proxy to the FastAPI backend</small>
+              </div>
+              <code>/api</code>
+            </div>
+
+            <div className="setting-row">
+              <div>
+                <strong>Connection status</strong>
+                <small>Checked against /health</small>
+              </div>
+              <Badge tone={backendStatus === "Online" ? "success" : "warning"}>
+                {backendStatus}
+              </Badge>
+            </div>
+
+            <button className="btn btn-secondary btn-block" onClick={checkBackend}>
+              <RefreshCw size={16} /> Test connection
+            </button>
+
+            <Note tone="info" icon={Info}>
+              In development, Vite proxies <code>/api</code> and <code>/auth</code>{" "}
+              to <code>127.0.0.1:8000</code>. Set <code>VITE_BACKEND_ORIGIN</code>{" "}
+              or <code>VITE_API_URL</code> to change it.
+            </Note>
+          </Card>
+        </div>
+      </div>
+    );
+  }
+
+  /* Shell ------------------------------------------------------------- */
 
   if (authLoading) {
     return (
-      <div className="auth-loading-screen">
-        <ShieldCheck size={55} />
-
-        <RefreshCw size={25} className="auth-spinner" />
-
-        <p>Checking your authentication session...</p>
+      <div className="boot-screen">
+        <span className="brand-mark brand-mark-lg">
+          <ShieldCheck size={26} />
+        </span>
+        <Spinner label="Checking your session" />
       </div>
     );
   }
 
   if (!loggedIn) {
-    return (
-      <Login
-        onLogin={handleLogin}
-        message={authMessage}
-      />
-    );
+    return <AuthScreen onLogin={applyUser} message={authMessage} />;
   }
 
-  /* MAIN WORKSPACE */
+  const currentPage =
+    page === "Dashboard"
+      ? renderDashboard()
+      : page === "Document Screening"
+        ? renderScreening()
+        : page === "Screening Results"
+          ? renderResults()
+          : page === "OCR Extraction"
+            ? renderOcr()
+            : page === "Fraud & Risk Intelligence"
+              ? renderRisk()
+              : page === "Screening History"
+                ? renderHistory()
+                : page === "Reports"
+                  ? renderReports()
+                  : page === "Face Verification"
+                    ? renderFace()
+                    : page === "My Profile"
+                      ? renderProfile()
+                      : renderSettings();
 
   return (
-    <div className={`app-layout ${animations ? "" : "no-animation"}`}>
-
+    <div className={`app-shell ${animations ? "" : "no-anim"}`}>
       {sidebarOpen && (
-        <div
-          className="overlay"
-          onClick={() => setSidebarOpen(false)}
-        />
+        <div className="sidebar-scrim" onClick={() => setSidebarOpen(false)} />
       )}
 
-      <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
-
-        <div className="brand">
-          <div className="brand-icon">
-            <ShieldCheck size={29} />
-          </div>
-
-          <div>
-            <h2>IdentityGuard<span>AI</span></h2>
-            <p>IDENTITY INTELLIGENCE</p>
-          </div>
+      <aside className={`sidebar ${sidebarOpen ? "open" : ""}`}>
+        <div className="sidebar-brand">
+          <span className="brand-mark">
+            <ShieldCheck size={20} />
+          </span>
+          <span className="brand-name">
+            IdentityGuard <em>AI</em>
+          </span>
         </div>
 
-        <div className="workspace-label">COMMAND CENTER</div>
-
-        <nav>
-          {navigation.map(item => {
-            const Icon = item.icon;
-
-            return (
-              <button
-                key={item.name}
-                className={`nav-item ${page === item.name ? "active" : ""}`}
-                onClick={() => navigate(item.name)}
-              >
-                <Icon size={19} />
-                <span>{item.name}</span>
-
-                {page === item.name && (
-                  <ChevronRight size={15} />
-                )}
-              </button>
-            );
-          })}
+        <nav className="sidebar-nav" aria-label="Primary">
+          {NAV_SECTIONS.map(section => (
+            <div className="nav-section" key={section.label}>
+              <p className="nav-label">{section.label}</p>
+              {section.items.map(item => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.name}
+                    className={`nav-item ${page === item.name ? "active" : ""}`}
+                    onClick={() => navigate(item.name)}
+                    aria-current={page === item.name ? "page" : undefined}
+                  >
+                    <Icon size={17} />
+                    <span>{item.name}</span>
+                    {item.name === "Face Verification" && (
+                      <span className="nav-tag">Future</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
-        <div className="sidebar-bottom">
-          <div className="system-card">
-            <span className="live-dot" />
-            <strong>Workspace Active</strong>
-
-            <p>Identity screening platform</p>
-
-            <div className="system-bars">
-              {Array.from({ length: 20 }, (_, i) => (
-                <i
-                  key={i}
-                  style={{
-                    height: `${8 + (i * 13 % 24)}px`,
-                    animationDelay: `${i * .09}s`
-                  }}
-                />
-              ))}
-            </div>
+        <div className="sidebar-foot">
+          <div className="sidebar-note">
+            <ShieldAlert size={16} />
+            <p>
+              Review support only. No authenticity verdict is produced.
+            </p>
           </div>
-
-          <button
-            className="nav-item sidebar-logout"
-            onClick={() => setLogoutOpen(true)}
-          >
-            <LogOut size={19} />
-            Sign Out
+          <button className="nav-item" onClick={() => setLogoutOpen(true)}>
+            <LogOut size={17} />
+            <span>Sign out</span>
           </button>
-
-          <small>IDENTITYGUARD AI · V3.0</small>
+          <small>IdentityGuard AI · v1.2.0</small>
         </div>
       </aside>
 
-      <main className="main-content">
+      <div className="app-main">
         <header className="topbar">
-
           <div className="topbar-left">
             <button
-              className="icon-btn mobile-menu"
+              className="icon-btn menu-btn"
               aria-label="Open navigation"
               onClick={() => setSidebarOpen(true)}
             >
-              <Menu />
+              <Menu size={18} />
             </button>
 
-            <div>
-              <div className="breadcrumb">
-                Workspace <ChevronRight size={13} /> {page}
-              </div>
-
-              <h2>{page}</h2>
-            </div>
+            <nav className="breadcrumb" aria-label="Breadcrumb">
+              <span>Workspace</span>
+              <ChevronRight size={13} />
+              <strong>{page}</strong>
+            </nav>
           </div>
 
           <div className="topbar-right">
-
-            <span className="live-status">
-              <span className="live-dot" />
-              Workspace Online
+            <span className={`status-pill ${backendStatus === "Online" ? "online" : ""}`}>
+              <i />
+              {backendStatus === "Online" ? "API online" : `API ${backendStatus.toLowerCase()}`}
             </span>
 
-            <div className="notification-wrap">
-              <button
-                className="icon-btn notification-btn"
-                aria-label="Notifications"
-                onClick={() => {
-                  setNotifications(!notifications);
-                  setProfileOpen(false);
-                }}
-              >
-                <Bell size={21} />
-              </button>
-
-              {notifications && (
-                <div className="notification-popover">
-                  <strong>Notifications</strong>
-                  <p>No new notifications.</p>
-                </div>
-              )}
-            </div>
-
-            <div className="profile-dropdown-wrap" ref={profileMenuRef}>
+            <div className="profile-wrap" ref={profileMenuRef}>
               <button
                 className="profile-trigger"
                 aria-expanded={profileOpen}
-                aria-label="Open profile menu"
-                onClick={() => {
-                  setProfileOpen(!profileOpen);
-                  setNotifications(false);
-                }}
+                onClick={() => setProfileOpen(!profileOpen)}
               >
-                <div className="avatar">
-                  {username.slice(0, 2).toUpperCase()}
-                </div>
-
-                <div className="profile-info">
-                  <strong>{username}</strong>
-                  <small>Operator</small>
-                </div>
-
-                <ChevronDown
-                  size={16}
-                  className={`dropdown-arrow ${profileOpen ? "open" : ""}`}
-                />
+                <span className="avatar">{initials(profile.name)}</span>
+                <span className="profile-text">
+                  <strong>{profile.name || "Operator"}</strong>
+                  <small>{profile.email}</small>
+                </span>
+                <ChevronDown size={15} className={profileOpen ? "flip" : ""} />
               </button>
 
               {profileOpen && (
-                <div className="profile-dropdown">
-                  <div className="dropdown-user">
-                    <strong>{username}</strong>
+                <div className="profile-menu">
+                  <div className="profile-menu-head">
+                    <strong>{profile.name || "Operator"}</strong>
                     <small>{profile.email}</small>
                   </div>
-
                   <button onClick={() => navigate("My Profile")}>
-                    <User size={18} />
-                    My Profile
+                    <User size={16} /> My profile
                   </button>
-
                   <button onClick={() => navigate("Settings")}>
-                    <Settings size={18} />
-                    Account Settings
+                    <Settings size={16} /> Settings
                   </button>
-
-                  <div className="dropdown-divider" />
-
+                  <div className="menu-divider" />
                   <button
-                    className="dropdown-logout"
+                    className="menu-danger"
                     onClick={() => {
                       setProfileOpen(false);
                       setLogoutOpen(true);
                     }}
                   >
-                    <LogOut size={18} />
-                    Sign Out
+                    <LogOut size={16} /> Sign out
                   </button>
                 </div>
               )}
@@ -2463,130 +3386,63 @@ function App() {
           </div>
         </header>
 
-        <div className="page-content" key={page}>
+        <main className="content" key={page}>{currentPage}</main>
 
-          {page === "Dashboard" && renderDashboard()}
-          {page === "Document Screening" && renderDocument()}
-          {page === "OCR Extraction" && renderOCR()}
-          {page === "Face Verification" && renderFace()}
-          {page === "Risk Assessment" && renderRisk()}
-          {page === "Screening History" && renderHistory()}
-          {page === "My Profile" && renderProfile()}
-          {page === "Settings" && renderSettings()}
-
-          <footer>
-            <ShieldCheck size={15} />
-            IdentityGuard AI
-            <span>·</span>
-            AI-Based Fake Identity and Document Screening System
-          </footer>
-        </div>
-      </main>
-
-      {/* CAMERA MODAL */}
-
-      {cameraOpen && (
-        <LiveCamera
-          onClose={() => setCameraOpen(false)}
-          onCapture={file => {
-            setSelfie(file);
-            setCameraOpen(false);
-            setNotice("Selfie captured successfully.");
-          }}
-        />
-      )}
-
-      {/* LOGOUT CONFIRMATION */}
+        <footer className="page-footer">
+          <span>IdentityGuard AI · AI-based fake identity and document screening</span>
+          <span>Human review support · not an authenticity verdict</span>
+        </footer>
+      </div>
 
       {logoutOpen && (
-        <div className="modal-backdrop">
-          <div
-            className="logout-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Confirm sign out"
-          >
-            <div className="logout-symbol">
-              <LogOut size={34} />
-            </div>
-
-            <h2>Leaving Workspace?</h2>
-
-            <p>
-              Are you sure you want to sign out?
-              Selected files and on-screen results will be cleared.
-              Your saved account details and screenings will remain in the database.
-            </p>
-
-            <div className="logout-actions">
-              <button
-                className="secondary-btn"
-                disabled={loggingOut}
-                onClick={() => setLogoutOpen(false)}
-              >
-                Stay Here
-              </button>
-
-              <button
-                className="logout-btn"
-                disabled={loggingOut || profileSaving}
-                onClick={handleLogout}
-              >
-                <LogOut size={18} />
-
-                {loggingOut ? "Signing Out..." : "Sign Out"}
-              </button>
-            </div>
+        <Modal
+          title="Sign out?"
+          description="Selected files and on-screen results will be cleared. Saved screenings remain in the database."
+          onClose={() => setLogoutOpen(false)}
+        >
+          <div className="modal-actions">
+            <button className="btn btn-secondary" onClick={() => setLogoutOpen(false)} disabled={loggingOut}>
+              Stay signed in
+            </button>
+            <button className="btn btn-primary" onClick={handleLogout} disabled={loggingOut}>
+              {loggingOut ? <Spinner label="Signing out" /> : <><LogOut size={16} /> Sign out</>}
+            </button>
           </div>
-        </div>
+        </Modal>
       )}
 
-      {/* SCREENING PROGRESS MODAL */}
-
-      {scanning && (
-        <div className="modal-backdrop">
-          <div className="scan-modal">
-
-            <div className="scanner-visual">
-              <FileSearch size={85} strokeWidth={1} />
-
-              <div className="scan-line" />
-            </div>
-
-            <div className="eyebrow">
-              SCREENING IN PROGRESS
-            </div>
-
-            <h2>Analyzing Document</h2>
-
-            <p>
-              Running preprocessing, OCR and tampering analysis
-              on the backend.
-            </p>
-
-            <RefreshCw size={24} className="auth-spinner" />
+      {deleteTarget && (
+        <Modal
+          title="Delete screening?"
+          description={`Record #${deleteTarget.id}${deleteTarget.file_name ? ` (${deleteTarget.file_name})` : ""} and its stored module results will be permanently removed.`}
+          onClose={() => setDeleteTarget(null)}
+        >
+          <div className="modal-actions">
+            <button className="btn btn-secondary" onClick={() => setDeleteTarget(null)} disabled={deleting}>
+              Cancel
+            </button>
+            <button className="btn btn-danger" onClick={confirmDelete} disabled={deleting}>
+              {deleting ? <Spinner label="Deleting" /> : <><Trash2 size={16} /> Delete</>}
+            </button>
           </div>
-        </div>
+        </Modal>
       )}
-
-      {/* TOAST NOTIFICATION */}
 
       {notice && (
-        <div className="toast" role="status">
-          <Activity size={22} />
-
-          <p>{notice}</p>
-
-          <button
-            className="icon-btn"
-            aria-label="Dismiss notification"
-            onClick={() => setNotice("")}
-          >
-            <X size={18} />
+        <div className={`toast toast-${notice.tone}`} role="status">
+          {notice.tone === "danger" || notice.tone === "warning" ? (
+            <AlertTriangle size={17} />
+          ) : notice.tone === "success" ? (
+            <CheckCircle2 size={17} />
+          ) : (
+            <Info size={17} />
+          )}
+          <p>{notice.text}</p>
+          <button className="icon-btn" aria-label="Dismiss" onClick={() => setNotice(null)}>
+            <X size={15} />
           </button>
         </div>
       )}
-
     </div>
   );
 }

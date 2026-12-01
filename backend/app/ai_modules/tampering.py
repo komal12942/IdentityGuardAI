@@ -215,6 +215,10 @@ class TamperingConfig:
     anomaly_relative_ratio  Minimum occupancy relative to the document median.
     anomaly_min_region_pixels  Regions smaller than this are discarded.
     anomaly_max_regions     Maximum number of regions returned.
+    anomaly_strata          Number of local edge-density strata used to build
+                            the baseline (1 disables stratification).
+    anomaly_min_stratum_windows  Minimum windows in a stratum before its own
+                            median/MAD baseline is used.
 
     Input limits (aligned with preprocessing.py / ocr.py)
     ----------------------------------------------------
@@ -246,6 +250,8 @@ class TamperingConfig:
     anomaly_relative_ratio: float = 1.5
     anomaly_min_region_pixels: int = 256
     anomaly_max_regions: int = 12
+    anomaly_strata: int = 8
+    anomaly_min_stratum_windows: int = 24
 
     # --- Input limits ------------------------------------------------------
     min_image_side: int = 16
@@ -314,6 +320,8 @@ class TamperingConfig:
             "anomaly_stride": (self.anomaly_stride, 1),
             "anomaly_min_region_pixels": (self.anomaly_min_region_pixels, 1),
             "anomaly_max_regions": (self.anomaly_max_regions, 1),
+            "anomaly_strata": (self.anomaly_strata, 1),
+            "anomaly_min_stratum_windows": (self.anomaly_min_stratum_windows, 4),
             "min_image_side": (self.min_image_side, 4),
             "max_image_pixels": (self.max_image_pixels, 1),
             "max_input_bytes": (self.max_input_bytes, 1),
@@ -486,6 +494,7 @@ class LocalAnomalyResult:
     max_score: float = 0.0
     median_occupancy: Optional[float] = None
     robust_scale: Optional[float] = None
+    strata: int = 1
     notes: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -498,6 +507,7 @@ class LocalAnomalyResult:
             "max_score": _round(self.max_score),
             "median_occupancy": _round(self.median_occupancy),
             "robust_scale": _round(self.robust_scale),
+            "strata": int(self.strata),
             "regions": [region.to_dict() for region in self.regions],
             "notes": list(self.notes),
         }
@@ -1132,6 +1142,56 @@ def _ela_block_scores(
 # ---------------------------------------------------------------------------
 # Technique 2: local anomaly analysis
 # ---------------------------------------------------------------------------
+def _stratified_baseline(
+    occupancy: np.ndarray,
+    edge_density: np.ndarray,
+    *,
+    global_median: float,
+    global_scale: float,
+    strata: int,
+    min_windows: int,
+    min_scale: float,
+) -> Tuple[np.ndarray, np.ndarray, int]:
+    """Baseline occupancy per window, conditioned on local edge density.
+
+    Printed text, seals, rules and the photo placeholder are legitimately
+    busy: those windows have both a high edge density and a high residual
+    occupancy.  Comparing them with the blank areas of the same document makes
+    every text line an "outlier", which is what produced a full set of regions
+    on a clean synthetic card.  Windows are therefore grouped into edge-density
+    strata and each window is compared with the median and MAD of its own
+    stratum, so like is compared with like.  A pasted, blurred, tone-shifted or
+    re-compressed patch remains an outlier among windows of the same structure.
+    Strata with too few windows fall back to the document-wide median/scale.
+    """
+    baseline = np.full(occupancy.shape, float(global_median), dtype=np.float64)
+    scale = np.full(occupancy.shape, float(global_scale), dtype=np.float64)
+    if strata < 2 or occupancy.size == 0:
+        return baseline, scale, 1
+
+    quantiles = np.linspace(0.0, 1.0, int(strata) + 1)[1:-1]
+    boundaries = np.unique(np.quantile(edge_density, quantiles))
+    if boundaries.size == 0:
+        return baseline, scale, 1
+
+    groups = np.searchsorted(boundaries, edge_density, side="right")
+    used = 0
+    for group in np.unique(groups):
+        cells = groups == group
+        if int(cells.sum()) < int(min_windows):
+            continue
+        values = occupancy[cells]
+        median = float(np.median(values))
+        mad = float(np.median(np.abs(values - median)))
+        baseline[cells] = median
+        scale[cells] = max(1.4826 * mad, float(min_scale))
+        used += 1
+
+    if used == 0:
+        return baseline, scale, 1
+    return baseline, scale, used
+
+
 def analyze_local_anomalies(
     image: np.ndarray,
     config: Optional[TamperingConfig] = None,
@@ -1142,6 +1202,8 @@ def analyze_local_anomalies(
     the *fraction* of pixels whose residual exceeds
     ``noise_pixel_threshold``.  Using an occupancy instead of mean energy keeps
     a single text line or table rule from outweighing a genuinely noisy patch.
+    Each window is compared with windows of a similar edge density, so ordinary
+    printed text is not reported as an anomaly.
     """
     cfg = config or TamperingConfig()
     if not cfg.use_local_anomalies:
@@ -1231,22 +1293,52 @@ def analyze_local_anomalies(
     median_occupancy = float(np.median(occupancy))
     mad = float(np.median(np.abs(occupancy - median_occupancy)))
     robust_scale = max(1.4826 * mad, float(cfg.anomaly_min_scale))
-    z_scores = (occupancy - median_occupancy) / robust_scale
+
+    edge_mask = cv2.Canny(gray, 80, 160)
+    # Strata are keyed on the *structure* of the median-filtered background,
+    # not on the raw edges of the image: added pixel noise creates edges of its
+    # own, and grouping it with real text would hide the very anomaly being
+    # looked for.
+    # A thin rule is a few pixels wide; dilating its edges keeps it in the
+    # "structured" stratum instead of letting it pose as free noise.
+    structure_mask = cv2.dilate(
+        cv2.Canny(background, 60, 140), np.ones((3, 3), np.uint8)
+    )
+    structure_density_map = cv2.boxFilter(
+        (structure_mask > 0).astype(np.float32),
+        cv2.CV_32F,
+        (window, window),
+        normalize=True,
+        borderType=cv2.BORDER_REFLECT,
+    )
+    edge_density_values = structure_density_map[np.ix_(ys, xs)].astype(
+        np.float64
+    )
+
+    baseline, window_scale, strata_used = _stratified_baseline(
+        occupancy,
+        edge_density_values,
+        global_median=median_occupancy,
+        global_scale=robust_scale,
+        strata=int(cfg.anomaly_strata),
+        min_windows=int(cfg.anomaly_min_stratum_windows),
+        min_scale=float(cfg.anomaly_min_scale),
+    )
+    z_scores = (occupancy - baseline) / window_scale
     max_score = float(np.abs(z_scores).max())
 
-    high = (z_scores > float(cfg.anomaly_z_threshold)) & (
-        occupancy
-        >= max(
-            float(cfg.anomaly_abs_floor),
-            median_occupancy * float(cfg.anomaly_relative_ratio),
-        )
+    z_threshold = float(cfg.anomaly_z_threshold)
+    relative_ratio = float(cfg.anomaly_relative_ratio)
+    abs_floor = float(cfg.anomaly_abs_floor)
+
+    high = (z_scores > z_threshold) & (
+        occupancy >= np.maximum(abs_floor, baseline * relative_ratio)
     )
-    if median_occupancy >= float(cfg.anomaly_abs_floor):
-        low = (z_scores < -float(cfg.anomaly_z_threshold)) & (
-            occupancy <= median_occupancy / float(cfg.anomaly_relative_ratio)
-        )
-    else:
-        low = np.zeros_like(high)
+    low = (
+        (z_scores < -z_threshold)
+        & (baseline >= abs_floor)
+        & (occupancy <= baseline / relative_ratio)
+    )
 
     flagged = (high | low).astype(np.uint8)
     if not flagged.any():
@@ -1259,13 +1351,13 @@ def analyze_local_anomalies(
             max_score=max_score,
             median_occupancy=median_occupancy,
             robust_scale=robust_scale,
+            strata=strata_used,
             notes=[
                 "No window exceeded the configured robust z-score and "
                 "occupancy thresholds."
             ],
         )
 
-    edges = cv2.Canny(gray, 80, 160)
     count, labels, _, _ = cv2.connectedComponentsWithStats(
         flagged, connectivity=8
     )
@@ -1304,10 +1396,10 @@ def analyze_local_anomalies(
                     "higher_noise" if float(cell_z.mean()) >= 0.0 else "lower_noise"
                 ),
                 occupancy=float(occupancy[cells].mean()),
-                baseline_occupancy=median_occupancy,
+                baseline_occupancy=float(baseline[cells].mean()),
                 mean_residual=float(residual_values[cells].mean()),
                 mean_intensity=float(intensity_values[cells].mean()),
-                edge_density=float((edges[y0:y1, x0:x1] > 0).mean()),
+                edge_density=float((edge_mask[y0:y1, x0:x1] > 0).mean()),
             )
         )
 
@@ -1317,6 +1409,8 @@ def analyze_local_anomalies(
     notes = [
         "Regions are statistical outliers, not confirmed edits; text, stamps, "
         "seals, folds, shadows and scanner artefacts can produce them.",
+        "Each window is compared with windows of a similar local edge density, "
+        "so ordinary printed text is not treated as an anomaly by itself.",
         "The detector measures fine-detail occupancy, so noise differences "
         "below the configured pixel threshold are not detected.",
     ]
@@ -1336,6 +1430,7 @@ def analyze_local_anomalies(
         max_score=max_score,
         median_occupancy=median_occupancy,
         robust_scale=robust_scale,
+        strata=strata_used,
         notes=notes,
     )
 

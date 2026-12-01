@@ -1,0 +1,43 @@
+{
+  "aspect_ratio_preserved": true,
+  "center_crop": false,
+  "color_space": "RGB",
+  "input_layout": "NCHW",
+  "input_size": [
+    224,
+    224
+  ],
+  "normalization": {
+    "mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "std": [
+      0.229,
+      0.224,
+      0.225
+    ],
+    "value_scale": "1/255"
+  },
+  "notes": "Images are letterboxed, not stretched. Padding is applied after resizing and before normalization. The same function must be used for training and inference.",
+  "output_dtype": "float32",
+  "padding": {
+    "color_rgb": [
+      0,
+      0,
+      0
+    ],
+    "mode": "constant",
+    "position": "centered"
+  },
+  "resize": {
+    "antialias": true,
+    "interpolation": "bicubic",
+    "mode": "proportional_fit",
+    "reducing_gap": 3.0,
+    "rounding": "round to nearest integer, clamped to [1, target]",
+    "rule": "scale = min(target_width / width, target_height / height)"
+  },
+  "version": "letterbox-v1"
+}

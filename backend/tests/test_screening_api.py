@@ -1,6 +1,8 @@
 """API tests for the screening endpoints (in-memory DB, synthetic documents)."""
 
 import io
+import os
+import shutil
 from types import SimpleNamespace
 
 import pytest
@@ -15,6 +17,19 @@ from app.auth import get_current_user
 from app.database import models
 from app.database.connection import Base, get_db
 from app.routes.screening import router
+
+def tesseract_available():
+    """True when a Tesseract executable can be found on this machine."""
+    configured = os.environ.get("TESSERACT_CMD")
+
+    if configured and os.path.isfile(configured):
+        return True
+
+    if shutil.which("tesseract"):
+        return True
+
+    return os.path.isfile(r"C:\Program Files\Tesseract-OCR\tesseract.exe")
+
 
 ASSESSMENTS = (
     "no_significant_anomalies",
@@ -104,6 +119,10 @@ def test_requires_authentication(ctx):
     assert response.status_code == 401
 
 
+@pytest.mark.skipif(
+    not tesseract_available(),
+    reason="Tesseract is not installed, so the real OCR step cannot run here.",
+)
 def test_successful_screening_is_saved_and_listed(ctx):
     client = ctx["client"]
 
@@ -117,7 +136,10 @@ def test_successful_screening_is_saved_and_listed(ctx):
     assert body["ocr"] is not None
     assert body["tampering"]["assessment"] in ASSESSMENTS
     assert body["risk_score"] is None
-    assert body["risk_assessment"] is None
+    assert body["risk_assessment"] is not None
+    assert body["risk_assessment"]["level"] in ("low", "medium", "high", "unavailable")
+    assert isinstance(body["risk_assessment"]["findings"], list)
+    assert body["risk_assessment"]["document_authenticity"] is None
     assert body["notices"]["risk"]
 
     history = client.get("/api/v1/screenings").json()

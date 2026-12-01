@@ -244,3 +244,36 @@ class RiskAssessment(Base):
         DateTime,
         default=lambda: datetime.now(timezone.utc)
     )
+
+
+# EXPERIMENTAL ATTACK INDICATOR RESULTS
+# Stores the trained model's score independently of Screening.result,
+# Screening.risk_score and the tampering assessment. The score is an attack
+# indicator for one manipulation family, never an authenticity verdict.
+
+class AttackIndicator(Base):
+    __tablename__ = "attack_indicators"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    screening_id = Column(
+        Integer,
+        ForeignKey("screenings.id"),
+        nullable=False,
+        index=True
+    )
+
+    status = Column(String(50))
+
+    score = Column(Float)
+
+    threshold = Column(Float)
+
+    above_threshold = Column(Boolean, nullable=True)
+
+    details = Column(JSON)
+
+    created_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc)
+    )

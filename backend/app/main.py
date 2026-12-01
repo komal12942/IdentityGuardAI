@@ -6,11 +6,16 @@ from app.database.init_db import init_db
 
 from app.routes.tampering import router as tampering_router
 from app.routes.screening import router as screening_router
+from app.routes.samples import router as samples_router
 
 app = FastAPI(
     title="AI-Based Fake Identity and Document Screening System",
-    description="An AI-powered system for identity document screening and verification.",
-    version="1.0.0"
+    description=(
+        "CPU-only identity document screening: preprocessing, OCR, tampering "
+        "indicators, an experimental ONNX attack indicator and a transparent "
+        "review-priority triage. No module issues an authenticity verdict."
+    ),
+    version="1.1.0"
 )
 
 
@@ -28,6 +33,7 @@ app.add_middleware(
 # Register API routers
 app.include_router(tampering_router)
 app.include_router(screening_router)
+app.include_router(samples_router)
 
 
 # Initialize database tables
@@ -50,5 +56,12 @@ def home():
 def health_check():
     return {
         "status": "healthy",
-        "application": "AI-Based Fake Identity and Document Screening System"
+        "application": "AI-Based Fake Identity and Document Screening System",
+        "version": "1.1.0"
     }
+
+
+@app.get("/api/v1/health")
+def api_health_check():
+    """Same payload under the API prefix, used by the frontend health pill."""
+    return health_check()

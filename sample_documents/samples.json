@@ -1,0 +1,66 @@
+{
+  "collection": "IdentityGuard AI synthetic demo documents",
+  "version": 1,
+  "generated_by": "backend/scripts/make_sample_documents.py",
+  "disclaimer": "Every file in this folder was drawn from scratch for testing IdentityGuard AI. They are not real identity documents, they describe no real person, they contain no real personal data, and they carry no ground-truth label about authenticity. A 'clean' sample means no deliberate edit was applied; it does not mean the document is genuine.",
+  "labels": "none",
+  "dataset": "No FantasyID (or other real-document) image is redistributed here. The training and evaluation data stays in datasets/, which is not part of this collection.",
+  "samples": [
+    {
+      "id": "synthetic-clean-01",
+      "file": "synthetic_id_clean.jpg",
+      "title": "Clean synthetic card",
+      "category": "clean",
+      "description": "Straight, well-lit synthetic card with no deliberate edit. Use it as the baseline for the pipeline.",
+      "expected_observations": [
+        "OCR should read most printed fields if Tesseract is installed.",
+        "Tampering indicators should generally stay low.",
+        "A low attack score here does not show the card is authentic: it is synthetic data."
+      ]
+    },
+    {
+      "id": "synthetic-phone-01",
+      "file": "synthetic_id_phone.jpg",
+      "title": "Phone-camera style",
+      "category": "challenging",
+      "description": "Smaller, noisy, tinted and heavily JPEG-compressed, similar to a phone snapshot of a card.",
+      "expected_observations": [
+        "OCR confidence is usually lower than on the clean sample.",
+        "Compression and noise indicators may move without any real edit."
+      ]
+    },
+    {
+      "id": "synthetic-edited-01",
+      "file": "synthetic_id_edited.jpg",
+      "title": "Locally edited name and date of birth",
+      "category": "manipulated",
+      "description": "The name and date-of-birth area was pasted over with a re-compressed patch and re-lettered. This is a synthetic edit made to exercise the tampering indicators, not a real forgery.",
+      "expected_observations": [
+        "Tampering analysis should often report potential anomalies around the edited band, but it is not guaranteed and is not proof.",
+        "OCR should read the edited values, which conflict with the footer and the rest of the card."
+      ]
+    },
+    {
+      "id": "synthetic-lowlight-01",
+      "file": "synthetic_id_lowlight.jpg",
+      "title": "Rotated, dark and blurred",
+      "category": "challenging",
+      "description": "Skewed by six degrees, darkened, blurred and noisy. Designed to break OCR and to stress the preprocessing stage.",
+      "expected_observations": [
+        "OCR may return partial text or none at all.",
+        "Blur and noise will move image-quality indicators."
+      ]
+    },
+    {
+      "id": "synthetic-compressed-01",
+      "file": "synthetic_id_compressed.jpg",
+      "title": "Heavily compressed and downscaled",
+      "category": "challenging",
+      "description": "Downscaled to 43 percent and re-encoded at JPEG quality 22, which produces strong blockiness and ringing.",
+      "expected_observations": [
+        "Blockiness and edge indicators increase sharply.",
+        "Text smaller than the compression artefacts is usually lost."
+      ]
+    }
+  ]
+}

@@ -1,4 +1,8 @@
-const API_URL = "http://127.0.0.1:8000";
+// Requests are same-origin by default: vite.config.js proxies /api and /auth
+// to the FastAPI backend in both `vite` and `vite preview`. This keeps the
+// gallery images, fetches and the API on one origin, so there is no hardcoded
+// host/port to get out of sync. Set VITE_API_URL to point at another host.
+export const API_URL = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
 const TOKEN_KEY = "identityguard_token";
 
 export function getToken() {
@@ -131,4 +135,75 @@ export function getScreeningStats() {
 
 export function getScreening(screeningId) {
   return request(`/api/v1/screenings/${screeningId}`, "GET", null, true);
+}
+
+export function deleteScreening(screeningId) {
+  return request(`/api/v1/screenings/${screeningId}`, "DELETE", null, true);
+}
+
+/**
+ * The original image that was uploaded for one screening record.
+ *
+ * The endpoint resolves the file from the record itself, so the preview of a
+ * record can never show another record's document. It is fetched with the
+ * bearer token and turned into an object URL by the caller, because an <img>
+ * tag cannot send an Authorization header.
+ */
+export async function getScreeningDocument(screeningId) {
+  const token = getToken();
+
+  if (!token) {
+    const error = new Error("Please log in again.");
+    error.status = 401;
+    throw error;
+  }
+
+  let response;
+
+  try {
+    response = await fetch(`${API_URL}/api/v1/screenings/${screeningId}/document`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+  } catch {
+    throw new Error("Cannot connect to backend to load the stored document.");
+  }
+
+  if (!response.ok) {
+    const error = new Error("No stored image is available for this record.");
+    error.status = response.status;
+    throw error;
+  }
+
+  return response.blob();
+}
+
+/* SYNTHETIC SAMPLE DOCUMENTS (read-only, no personal data) */
+
+export function getSamples() {
+  return request("/api/v1/samples");
+}
+
+/** Absolute URL for a sample document, used by <img> previews. */
+export function sampleFileUrl(sample) {
+  return `${API_URL}${sample.url}`;
+}
+
+export async function getSampleFile(sample) {
+  let response;
+
+  try {
+    response = await fetch(`${API_URL}${sample.url}`);
+  } catch {
+    throw new Error("Cannot connect to backend to load the sample document.");
+  }
+
+  if (!response.ok) {
+    throw new Error("The sample document could not be loaded.");
+  }
+
+  const blob = await response.blob();
+
+  return new File([blob], sample.file, {
+    type: blob.type || "image/jpeg"
+  });
 }

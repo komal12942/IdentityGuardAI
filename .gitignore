@@ -27,6 +27,9 @@ build/
 *.log
 .DS_Store
 
+# Stored uploads (the original image kept with each screening record)
+backend/uploads/
+
 # SQLite database
 *.db
 *.db-wal
@@ -35,3 +38,28 @@ build/
 # Allow safe example environment files
 !.env.example
 !**/.env.example
+
+# Machine Learning environment and data
+ml_env/
+datasets/
+ml_outputs/
+*.pth
+*.pt
+
+# Include only runtime ONNX inference artifacts
+!ml_outputs/
+!ml_outputs/checkpoints/
+!ml_outputs/checkpoints/baseline_mobilenetv2_224/
+!ml_outputs/checkpoints/baseline_mobilenetv2_224/model.onnx
+!ml_outputs/checkpoints/baseline_mobilenetv2_224/model.onnx.meta.json
+!ml_outputs/checkpoints/baseline_mobilenetv2_224/preprocess.json
+
+# Keep only files required for ONNX runtime inference
+ml_outputs/*
+!ml_outputs/checkpoints/
+ml_outputs/checkpoints/*
+!ml_outputs/checkpoints/baseline_mobilenetv2_224/
+ml_outputs/checkpoints/baseline_mobilenetv2_224/*
+!ml_outputs/checkpoints/baseline_mobilenetv2_224/model.onnx
+!ml_outputs/checkpoints/baseline_mobilenetv2_224/model.onnx.meta.json
+!ml_outputs/checkpoints/baseline_mobilenetv2_224/preprocess.json
