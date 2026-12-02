@@ -1979,16 +1979,13 @@ function App() {
                 </span>
                 <Badge tone="neutral">Future scope</Badge>
               </li>
-              <li className="module-row is-planned">
-                <span className="module-icon">
-                  <ScanFace size={17} />
-                </span>
-                <span className="module-text">
-                  <strong>Face match / liveness</strong>
-                  <small>Not implemented</small>
-                </span>
-                <Badge tone="neutral">Future scope</Badge>
-              </li>
+              <li className="module-row">
+        <span className="module-label">
+            <strong>Face match / liveness</strong>
+            <small>Available in Face Verification</small>
+        </span>
+        <Badge tone="neutral">Implemented</Badge>
+    </li>
             </ul>
 
             <Note tone="info" icon={ShieldCheck}>
@@ -3252,9 +3249,7 @@ function App() {
                   >
                     <Icon size={17} />
                     <span>{item.name}</span>
-                    {item.name === "Face Verification" && (
-                      <span className="nav-tag">Future</span>
-                    )}
+                    
                   </button>
                 );
               })}
@@ -3405,4 +3400,5 @@ function App() {
 }
 
 export default App;
+
 

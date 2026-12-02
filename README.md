@@ -296,3 +296,6 @@ documentation/        architecture, dataset/model, API, testing, limits, demo
   guessed.
 - Camera capture works in the browser, but there is no face-matching or
   liveness module behind it.
+
+## Face Verification and Liveness
+See [Face Verification Documentation](FACE_VERIFICATION.md).

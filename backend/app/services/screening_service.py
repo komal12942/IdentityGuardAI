@@ -1,4 +1,4 @@
-"""
+﻿"""
 Screening service: runs the document screening workflow and persists results.
 
 Workflow
@@ -274,6 +274,16 @@ def get_screening_detail(db: Session, screening_id: int, user_id: int):
 
     return {
         "id": screening.id,
+        "face_verifications": [
+            {
+                "id": item.id,
+                "similarity_score": item.similarity_score,
+                "is_match": item.is_match,
+                "liveness_detected": item.liveness_detected,
+                "remarks": item.remarks,
+            }
+            for item in results["face_verifications"]
+        ],
         "document_id": document_id,
         "preview_url": (
             f"/api/v1/screenings/{screening.id}/document" if has_preview else None
@@ -382,3 +392,4 @@ def list_screening_history(db: Session, user_id: int, limit: int = 100):
             }
         )
     return rows
+

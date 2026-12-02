@@ -63,3 +63,8 @@ ml_outputs/checkpoints/baseline_mobilenetv2_224/*
 !ml_outputs/checkpoints/baseline_mobilenetv2_224/model.onnx
 !ml_outputs/checkpoints/baseline_mobilenetv2_224/model.onnx.meta.json
 !ml_outputs/checkpoints/baseline_mobilenetv2_224/preprocess.json
+/.venv-liveness/
+/backend/face_test_samples/
+/backend/integration_code.txt
+/backend/test_face_real.py
+/backend/tests/test_face_real.py

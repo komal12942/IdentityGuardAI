@@ -304,3 +304,101 @@ def verify_identity(
             ]
         }
 
+
+
+# DATABASE-LINKED IDENTITY VERIFICATION
+
+from sqlalchemy.orm import Session
+from app.database.connection import get_db
+from app.database import crud
+from app.services.document_store import find_document_image
+from io import BytesIO
+
+
+@router.post("/screenings/{screening_id}/verify")
+def verify_saved_screening(
+    screening_id: int,
+    video: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    screening = crud.get_screening(
+        db, screening_id, user.id
+    )
+
+    if screening is None or screening.document_id is None:
+        video.file.close()
+        raise HTTPException(
+            status_code=404,
+            detail="Screening not found."
+        )
+
+    stored = find_document_image(
+        user.id, screening.document_id
+    )
+
+    if stored is None:
+        video.file.close()
+        raise HTTPException(
+            status_code=404,
+            detail="Original document is unavailable."
+        )
+
+    path, media_type = stored
+
+    try:
+        with path.open("rb") as source:
+            document_bytes = source.read(
+                MAX_DOCUMENT_BYTES + 1
+            )
+    except OSError:
+        video.file.close()
+        raise HTTPException(
+            status_code=404,
+            detail="Unable to read original document."
+        )
+
+    document = UploadFile(
+        file=BytesIO(document_bytes),
+        filename=path.name
+    )
+
+    result = verify_identity(
+        document=document,
+        video=video,
+        user=user
+    )
+
+    face = result.get("face_verification") or {}
+    liveness = result.get("liveness") or {}
+
+    remarks = (
+        "Experimental face comparison. "
+        f"Blink count: {liveness.get('blink_count', 0)}. "
+        f"Blink challenge: {liveness.get('status', 'unknown')}. "
+        "Genuine liveness and identity are not established. "
+        "Manual review required."
+    )
+
+    try:
+        saved = crud.save_face_verification(
+            db=db,
+            screening_id=screening_id,
+            user_id=user.id,
+            similarity_score=face.get("similarity_score"),
+            is_match=None,
+            liveness_detected=None,
+            remarks=remarks
+        )
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to save verification results."
+        )
+
+    result["screening_id"] = screening_id
+    result["verification_id"] = saved.id
+    result["saved_to_database"] = True
+
+    return result

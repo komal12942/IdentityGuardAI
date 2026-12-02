@@ -220,3 +220,15 @@ export function verifyIdentity(document, video) {
     true
   );
 }
+
+export function verifySavedScreening(screeningId, video) {
+  const form = new FormData();
+  form.append("video", video);
+
+  return request(
+    `/api/v1/liveness/screenings/${screeningId}/verify`,
+    "POST",
+    form,
+    true
+  );
+}

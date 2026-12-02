@@ -1,27 +1,64 @@
-﻿import { useState } from "react";
-import { verifyIdentity } from "../authApi";
+﻿import SavedVerificationHistory from "./SavedVerificationHistory";
+import WebcamCapture from "./WebcamCapture";
+import "./FaceVerificationPage.css";
+import { useState, useEffect } from "react";
+import {
+  getScreeningHistory,
+  verifySavedScreening,
+  verifyIdentity
+} from "../authApi";
 
 export default function FaceVerificationPage() {
+  const [records, setRecords] = useState([]);
+  const [screeningId, setScreeningId] = useState("");
+  const [mode, setMode] = useState("saved");
   const [document, setDocument] = useState(null);
   const [video, setVideo] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
 
+  useEffect(() => {
+    getScreeningHistory()
+      .then(data => {
+        const items = Array.isArray(data)
+          ? data
+          : data.items || data.screenings || data.history || [];
+
+        setRecords(items);
+      })
+      .catch(err => setError(err.message))
+      .finally(() => setLoading(false));
+  }, []);
+
   async function submit(event) {
     event.preventDefault();
+    setError("");
+    setResult(null);
 
-    if (!document || !video) {
-      setError("Please select a document and a video.");
+    if (!video) {
+      setError("Please upload a blink challenge video.");
+      return;
+    }
+
+    if (mode === "saved" && !screeningId) {
+      setError("Please select an existing screening.");
+      return;
+    }
+
+    if (mode === "new" && !document) {
+      setError("Please upload an identity document.");
       return;
     }
 
     setBusy(true);
-    setError("");
-    setResult(null);
 
     try {
-      const data = await verifyIdentity(document, video);
+      const data = mode === "saved"
+        ? await verifySavedScreening(screeningId, video)
+        : await verifyIdentity(document, video);
+
       setResult(data);
     } catch (err) {
       setError(err.message);
@@ -40,7 +77,7 @@ export default function FaceVerificationPage() {
   ])];
 
   return (
-    <div className="page">
+    <div className="page face-verification-page">
       <header className="page-head">
         <div>
           <span className="eyebrow">IDENTITY SCREENING</span>
@@ -58,18 +95,86 @@ export default function FaceVerificationPage() {
 
           <form onSubmit={submit}>
             <label className="field">
-              <span>Identity document</span>
-              <input
-                type="file"
-                accept="image/*"
+              <span>Verification mode</span>
+              <select
+                value={mode}
                 disabled={busy}
                 onChange={e => {
-                  setDocument(e.target.files[0] || null);
+                  setMode(e.target.value);
                   setResult(null);
+                  setError("");
                 }}
-                required
-              />
+              >
+                <option value="saved">
+                  Verify existing document screening
+                </option>
+                <option value="new">
+                  Upload a new document
+                </option>
+              </select>
             </label>
+
+            {mode === "saved" ? (
+              <label className="field">
+                <span>Select document screening</span>
+                <select
+                  value={screeningId}
+                  disabled={busy || loading}
+                  onChange={e => {
+                    setScreeningId(e.target.value);
+                    setResult(null);
+                  }}
+                  required
+                >
+                  <option value="">
+                    {loading
+                      ? "Loading screenings..."
+                      : "Select a screening"}
+                  </option>
+
+                  {records.map(record => {
+                    const id = record.id
+                      ?? record.screening_id
+                      ?? record.screening?.id;
+
+                    if (id == null) return null;
+
+                    return (
+                      <option key={id} value={id}>
+                        #{id} - {
+                          record.file_name
+                          || record.document_name
+                          || record.document?.file_name
+                          || record.document_type
+                          || "Identity document"
+                        }
+                      </option>
+                    );
+                  })}
+                </select>
+
+                {!loading && records.length === 0 && (
+                  <p>
+                    No screenings found. Complete a document
+                    screening first.
+                  </p>
+                )}
+              </label>
+            ) : (
+              <label className="field">
+                <span>Identity document</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={busy}
+                  onChange={e => {
+                    setDocument(e.target.files[0] || null);
+                    setResult(null);
+                  }}
+                  required
+                />
+              </label>
+            )}
 
             <label className="field">
               <span>Blink challenge video</span>
@@ -81,20 +186,31 @@ export default function FaceVerificationPage() {
                   setVideo(e.target.files[0] || null);
                   setResult(null);
                 }}
-                required
               />
             </label>
 
+            <WebcamCapture
+              disabled={busy}
+              onCapture={file => {
+                setVideo(file);
+                setResult(null);
+                setError("");
+              }}
+            />
+
             <p>
-              Record a short video with one face visible.
-              Blink twice while facing the camera.
-              Maximum video size: 20 MB.
+              Upload a short video showing one face
+              blinking twice. Maximum size: 20 MB.
             </p>
 
             <button
               type="submit"
               className="btn btn-primary"
-              disabled={busy || !document || !video}
+              disabled={
+                busy || !video ||
+                (mode === "saved" && !screeningId) ||
+                (mode === "new" && !document)
+              }
             >
               {busy ? "Analyzing..." : "Run verification"}
             </button>
@@ -106,14 +222,16 @@ export default function FaceVerificationPage() {
         <section className="card">
           <h2>Verification results</h2>
 
-          {!result && (
+          {!result && !busy && (
             <p>
-              Upload a document and blink challenge video
-              to view the analysis results.
+              Select a document and upload a blink
+              challenge video to begin.
             </p>
           )}
 
-          {busy && <p>Processing video and facial features...</p>}
+          {busy && (
+            <p>Processing video and facial features...</p>
+          )}
 
           {result && (
             <>
@@ -158,6 +276,27 @@ export default function FaceVerificationPage() {
                 <strong>Decision:</strong> Manual review required
               </p>
 
+              <p>
+                <strong>Database:</strong>{" "}
+                {result.saved_to_database
+                  ? "Results saved successfully"
+                  : "Standalone analysis - not saved"}
+              </p>
+
+              {result.saved_to_database && (
+                <>
+                  <p>
+                    <strong>Screening ID:</strong>{" "}
+                    {result.screening_id}
+                  </p>
+
+                  <p>
+                    <strong>Verification ID:</strong>{" "}
+                    {result.verification_id}
+                  </p>
+                </>
+              )}
+
               <p>{result.message}</p>
 
               {liveness?.error && <p>{liveness.error}</p>}
@@ -169,6 +308,7 @@ export default function FaceVerificationPage() {
 
       <section className="card">
         <h2>Module limitations</h2>
+
         <ul className="bullet-list">
           {(limitations.length ? limitations : [
             "Blink detection is experimental.",
@@ -181,6 +321,16 @@ export default function FaceVerificationPage() {
           ))}
         </ul>
       </section>
-    </div>
+    {mode === "saved" && screeningId && (
+        <SavedVerificationHistory
+          key={screeningId}
+          screeningId={screeningId}
+          refreshKey={result?.verification_id}
+        />
+      )}
+      </div>
   );
 }
+
+
+
