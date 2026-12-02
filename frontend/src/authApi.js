@@ -207,3 +207,16 @@ export async function getSampleFile(sample) {
     type: blob.type || "image/jpeg"
   });
 }
+
+export function verifyIdentity(document, video) {
+  const form = new FormData();
+  form.append("document", document);
+  form.append("video", video);
+
+  return request(
+    "/api/v1/liveness/verify-identity",
+    "POST",
+    form,
+    true
+  );
+}

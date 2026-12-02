@@ -1,3 +1,4 @@
+﻿import FaceVerificationPage from "./components/FaceVerificationPage";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
@@ -171,10 +172,10 @@ function attackLabel(attack) {
 }
 
 function formatDate(value) {
-  if (!value) return "—";
+  if (!value) return "â€”";
   const date = new Date(value);
   return Number.isNaN(date.getTime())
-    ? "—"
+    ? "â€”"
     : date.toLocaleDateString(undefined, {
         day: "2-digit",
         month: "short",
@@ -183,10 +184,10 @@ function formatDate(value) {
 }
 
 function formatDateTime(value) {
-  if (!value) return "—";
+  if (!value) return "â€”";
   const date = new Date(value);
   return Number.isNaN(date.getTime())
-    ? "—"
+    ? "â€”"
     : date.toLocaleString(undefined, {
         day: "2-digit",
         month: "short",
@@ -197,7 +198,7 @@ function formatDateTime(value) {
 }
 
 function formatBytes(bytes) {
-  if (typeof bytes !== "number" || bytes <= 0) return "—";
+  if (typeof bytes !== "number" || bytes <= 0) return "â€”";
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
@@ -465,7 +466,7 @@ function UploadDropzone({ file, previewUrl, onSelect, onClear, disabled }) {
           <strong>{file ? file.name : "Drop a document here"}</strong>
           <p>
             {file
-              ? `${formatBytes(file.size)} · ready to screen`
+              ? `${formatBytes(file.size)} Â· ready to screen`
               : "or choose a file from your computer"}
           </p>
         </div>
@@ -496,7 +497,7 @@ function UploadDropzone({ file, previewUrl, onSelect, onClear, disabled }) {
         </div>
 
         <p className="drop-meta">
-          JPG, PNG, WEBP or BMP · maximum 10 MB · the uploaded image is kept
+          JPG, PNG, WEBP or BMP Â· maximum 10 MB Â· the uploaded image is kept
           with its screening record
         </p>
       </div>
@@ -538,7 +539,7 @@ function ReviewGauge({ score }) {
           className="gauge-fill"
         />
         <text x="100" y="86" textAnchor="middle" className="gauge-value">
-          {value === null ? "—" : value}
+          {value === null ? "â€”" : value}
         </text>
         <text x="100" y="106" textAnchor="middle" className="gauge-caption">
           REVIEW PRIORITY / 100
@@ -892,7 +893,7 @@ function AuthScreen({ onLogin, message }) {
           </button>
 
           <p className="auth-note">
-            <Lock size={13} /> JWT session · credentials stay in your local
+            <Lock size={13} /> JWT session Â· credentials stay in your local
             SQLite database
           </p>
         </form>
@@ -1449,28 +1450,28 @@ function App() {
         <div className="stat-grid">
           <StatCard
             label="Total screenings"
-            value={dataLoading ? "—" : stats?.total ?? 0}
-            note={`${stats?.completed ?? 0} completed · ${stats?.failed ?? 0} with module errors`}
+            value={dataLoading ? "â€”" : stats?.total ?? 0}
+            note={`${stats?.completed ?? 0} completed Â· ${stats?.failed ?? 0} with module errors`}
             icon={Layers}
             tone="blue"
           />
           <StatCard
             label="Completed screenings"
-            value={dataLoading ? "—" : stats?.completed ?? 0}
+            value={dataLoading ? "â€”" : stats?.completed ?? 0}
             note="All required modules returned a result"
             icon={CheckCircle2}
             tone="green"
           />
           <StatCard
             label="Awaiting human review"
-            value={dataLoading ? "—" : awaitingReview}
-            note={`${stats?.high_review ?? 0} high · ${stats?.medium_review ?? 0} medium priority`}
+            value={dataLoading ? "â€”" : awaitingReview}
+            note={`${stats?.high_review ?? 0} high Â· ${stats?.medium_review ?? 0} medium priority`}
             icon={Clock}
             tone="amber"
           />
           <StatCard
             label="Potential anomalies"
-            value={dataLoading ? "—" : stats?.potential_anomalies ?? 0}
+            value={dataLoading ? "â€”" : stats?.potential_anomalies ?? 0}
             note="Tampering indicators suggested review"
             icon={AlertTriangle}
             tone="red"
@@ -1526,11 +1527,11 @@ function App() {
                             <Badge tone={reviewTone(record.review_level)}>
                               {reviewLabel(record.review_level)}
                               {typeof record.review_score === "number"
-                                ? ` · ${record.review_score}`
+                                ? ` Â· ${record.review_score}`
                                 : ""}
                             </Badge>
                           ) : (
-                            <span className="muted">—</span>
+                            <span className="muted">â€”</span>
                           )}
                         </td>
                         <td>
@@ -1657,7 +1658,7 @@ function App() {
       {
         name: "Attack indicator (experimental)",
         detail: result?.attack_indicator
-          ? `Score ${typeof result.attack_indicator.score === "number" ? result.attack_indicator.score.toFixed(3) : "—"}`
+          ? `Score ${typeof result.attack_indicator.score === "number" ? result.attack_indicator.score.toFixed(3) : "â€”"}`
           : "MobileNetV2 ONNX model",
         status: result ? attackLabel(result.attack_indicator) : "Idle",
         icon: Cpu,
@@ -1666,7 +1667,7 @@ function App() {
       {
         name: "Review-priority triage",
         detail: result?.risk_assessment
-          ? `${reviewLabel(result.risk_assessment.level)} · ${result.risk_assessment.score ?? "—"}/100`
+          ? `${reviewLabel(result.risk_assessment.level)} Â· ${result.risk_assessment.score ?? "â€”"}/100`
           : "Explainable fixed-weight rules",
         status: result?.risk_assessment ? "Completed" : "Idle",
         icon: FileCheck2,
@@ -1688,7 +1689,7 @@ function App() {
         </header>
 
         <div className="grid grid-screen">
-          <Card title="1. Select a document" subtitle="JPG, PNG, WEBP or BMP · up to 10 MB" icon={UploadCloud}>
+          <Card title="1. Select a document" subtitle="JPG, PNG, WEBP or BMP Â· up to 10 MB" icon={UploadCloud}>
             <UploadDropzone
               file={documentFile}
               previewUrl={previewUrl}
@@ -1723,7 +1724,7 @@ function App() {
               onClick={runScreening}
             >
               {scanning ? (
-                <Spinner label="Screening document…" />
+                <Spinner label="Screening documentâ€¦" />
               ) : (
                 <>
                   <ScanLine size={17} /> Start screening
@@ -1763,7 +1764,7 @@ function App() {
                 <div>
                   <strong>{result.file_name}</strong>
                   <small>
-                    {result.status} · {formatDateTime(result.created_at)}
+                    {result.status} Â· {formatDateTime(result.created_at)}
                   </small>
                 </div>
                 <button
@@ -1785,7 +1786,7 @@ function App() {
 
         <Card
           title="Synthetic sample documents"
-          subtitle="Generated cards for testing — not real identity documents"
+          subtitle="Generated cards for testing â€” not real identity documents"
           icon={FileSearch}
         >
           <SampleGallery onSelect={selectSample} disabled={scanning} />
@@ -1838,8 +1839,8 @@ function App() {
             <span className="eyebrow">SCREENING RESULTS</span>
             <h1>{result.file_name || "Screening report"}</h1>
             <p>
-              {result.document_type || "Identity Document"} · screened{" "}
-              {formatDateTime(result.created_at)} · record #{result.id}
+              {result.document_type || "Identity Document"} Â· screened{" "}
+              {formatDateTime(result.created_at)} Â· record #{result.id}
             </p>
           </div>
 
@@ -1871,7 +1872,7 @@ function App() {
           <div className="summary-item">
             <span>Review priority</span>
             <Badge tone={review ? reviewTone(review.level) : "neutral"}>
-              {review ? `${reviewLabel(review.level)} · ${review.score ?? "—"}/100` : "Not available"}
+              {review ? `${reviewLabel(review.level)} Â· ${review.score ?? "â€”"}/100` : "Not available"}
             </Badge>
           </div>
           <div className="summary-item">
@@ -1889,7 +1890,7 @@ function App() {
           <div className="summary-item">
             <span>File</span>
             <strong className="summary-value">
-              {result.file_type || "image"} · {formatBytes(result.file_size)}
+              {result.file_type || "image"} Â· {formatBytes(result.file_size)}
             </strong>
           </div>
         </div>
@@ -1965,7 +1966,7 @@ function App() {
                   <small>Rule-based triage</small>
                 </span>
                 <Badge tone={review ? "success" : "neutral"}>
-                  {review ? `${review.score ?? "—"}/100` : "Not run"}
+                  {review ? `${review.score ?? "â€”"}/100` : "Not run"}
                 </Badge>
               </li>
               <li className="module-row is-planned">
@@ -2013,29 +2014,29 @@ function App() {
                       "Noise level",
                       typeof result.tampering.details?.indicators?.noise_level === "number"
                         ? result.tampering.details.indicators.noise_level.toFixed(2)
-                        : "—"
+                        : "â€”"
                     ],
                     [
                       "JPEG blockiness",
                       typeof result.tampering.details?.indicators?.blockiness === "number"
                         ? result.tampering.details.indicators.blockiness.toFixed(2)
-                        : "—"
+                        : "â€”"
                     ],
                     [
                       "ELA max block score",
                       typeof result.tampering.details?.indicators?.ela_max_block_score === "number"
                         ? result.tampering.details.indicators.ela_max_block_score.toFixed(2)
-                        : "—"
+                        : "â€”"
                     ],
                     [
                       "Local anomaly regions",
-                      result.tampering.details?.indicators?.local_anomaly_count ?? "—"
+                      result.tampering.details?.indicators?.local_anomaly_count ?? "â€”"
                     ],
                     [
                       "Edge density",
                       typeof result.tampering.details?.indicators?.edge_density === "number"
                         ? result.tampering.details.indicators.edge_density.toFixed(2)
-                        : "—"
+                        : "â€”"
                     ]
                   ].map(([label, value]) => (
                     <div className="kv" key={label}>
@@ -2114,7 +2115,7 @@ function App() {
               disabled={!documentFile || scanning}
               onClick={runScreening}
             >
-              {scanning ? <Spinner label="Extracting…" /> : "Run screening"}
+              {scanning ? <Spinner label="Extractingâ€¦" /> : "Run screening"}
             </button>
 
             <Note tone="info" icon={Info}>
@@ -2162,7 +2163,7 @@ function App() {
                             ? field.confidence <= 1
                               ? `${(field.confidence * 100).toFixed(0)}%`
                               : `${field.confidence.toFixed(0)} / 100`
-                            : "—"}
+                            : "â€”"}
                         </td>
                       </tr>
                     ))}
@@ -2227,35 +2228,35 @@ function App() {
 
         <Note tone="warning" icon={AlertTriangle}>
           <strong>Not a fraud score.</strong> Review priority is the sum of fixed
-          rule weights for the evidence available. A high value means “review
-          first”, not “forged”; a low value is not a clearance.
+          rule weights for the evidence available. A high value means â€œreview
+          firstâ€, not â€œforgedâ€; a low value is not a clearance.
         </Note>
 
         <div className="stat-grid">
           <StatCard
             label="High priority"
             value={stats?.high_review ?? 0}
-            note="Score 60–100"
+            note="Score 60â€“100"
             icon={ShieldAlert}
             tone="red"
           />
           <StatCard
             label="Medium priority"
             value={stats?.medium_review ?? 0}
-            note="Score 25–59"
+            note="Score 25â€“59"
             icon={Clock}
             tone="amber"
           />
           <StatCard
             label="Low priority"
             value={stats?.low_review ?? 0}
-            note="Score 0–24, still not a clearance"
+            note="Score 0â€“24, still not a clearance"
             icon={CheckCircle2}
             tone="green"
           />
           <StatCard
             label="Average review score"
-            value={stats?.average_review_score ?? "—"}
+            value={stats?.average_review_score ?? "â€”"}
             note="Mean of saved rule-based scores"
             icon={BarChart3}
             tone="blue"
@@ -2283,19 +2284,19 @@ function App() {
                   <span>
                     <i className="dot dot-low" /> Low review priority
                   </span>
-                  <strong>0 – 24</strong>
+                  <strong>0 â€“ 24</strong>
                 </li>
                 <li>
                   <span>
                     <i className="dot dot-medium" /> Medium review priority
                   </span>
-                  <strong>25 – 59</strong>
+                  <strong>25 â€“ 59</strong>
                 </li>
                 <li>
                   <span>
                     <i className="dot dot-high" /> High review priority
                   </span>
-                  <strong>60 – 100</strong>
+                  <strong>60 â€“ 100</strong>
                 </li>
               </ul>
             </div>
@@ -2308,7 +2309,7 @@ function App() {
                     <li key={record.id}>
                       <span className="queue-name">{record.file_name || `#${record.id}`}</span>
                       <button className="link-btn" onClick={() => openRecord(record)}>
-                        {reviewLabel(record.review_level)} · {record.review_score ?? "—"}
+                        {reviewLabel(record.review_level)} Â· {record.review_score ?? "â€”"}
                       </button>
                     </li>
                   ))}
@@ -2401,7 +2402,7 @@ function App() {
           )}
 
           <Note tone="info" icon={Info}>
-            A module that produced no result adds an “unknown” contribution
+            A module that produced no result adds an â€œunknownâ€ contribution
             instead of silently improving or worsening the score. Decisions rest
             with a qualified reviewer.
           </Note>
@@ -2540,11 +2541,11 @@ function App() {
                           <Badge tone={reviewTone(record.review_level)}>
                             {reviewLabel(record.review_level)}
                             {typeof record.review_score === "number"
-                              ? ` · ${record.review_score}`
+                              ? ` Â· ${record.review_score}`
                               : ""}
                           </Badge>
                         ) : (
-                          <span className="muted">—</span>
+                          <span className="muted">â€”</span>
                         )}
                       </td>
                       <td>
@@ -2582,8 +2583,8 @@ function App() {
   function reportDetailRows(detail) {
     const review = detail.risk_assessment;
     return [
-      ["File name", detail.file_name || "—"],
-      ["Document type", detail.document_type || "—"],
+      ["File name", detail.file_name || "â€”"],
+      ["Document type", detail.document_type || "â€”"],
       ["Screening status", detail.status],
       ["Screened at", formatDateTime(detail.created_at)],
       ["Tampering assessment", detail.tampering ? assessmentLabel(detail.tampering.assessment) : "Not run"],
@@ -2592,20 +2593,20 @@ function App() {
         detail.attack_indicator
           ? `${attackLabel(detail.attack_indicator)}${
               typeof detail.attack_indicator.score === "number"
-                ? ` · score ${detail.attack_indicator.score.toFixed(4)}`
+                ? ` Â· score ${detail.attack_indicator.score.toFixed(4)}`
                 : ""
             }`
           : "Not run"
       ],
       [
         "Review priority",
-        review ? `${reviewLabel(review.level)} · ${review.score ?? "—"}/100` : "Not available"
+        review ? `${reviewLabel(review.level)} Â· ${review.score ?? "â€”"}/100` : "Not available"
       ],
       [
         "OCR mean confidence",
         typeof detail.ocr?.confidence_score === "number"
           ? `${detail.ocr.confidence_score.toFixed(1)} / 100`
-          : "—"
+          : "â€”"
       ]
     ];
   }
@@ -2696,10 +2697,10 @@ function App() {
                 <div className="input">
                   <Search size={16} />
                   <select value={reportId} onChange={event => loadReport(event.target.value)}>
-                    <option value="">Select a record…</option>
+                    <option value="">Select a recordâ€¦</option>
                     {records.map(record => (
                       <option key={record.id} value={record.id}>
-                        #{record.id} · {record.file_name || "Document"} ·{" "}
+                        #{record.id} Â· {record.file_name || "Document"} Â·{" "}
                         {formatDate(record.created_at)}
                       </option>
                     ))}
@@ -2808,7 +2809,7 @@ function App() {
               <h3>Review priority</h3>
               <p className="report-review">
                 <strong>{review ? reviewLabel(review.level) : "Not available"}</strong>
-                {review ? ` · ${review.score ?? "—"} / 100` : ""}
+                {review ? ` Â· ${review.score ?? "â€”"} / 100` : ""}
               </p>
 
               {review?.components?.length > 0 && (
@@ -2923,8 +2924,8 @@ function App() {
                     <td>{record.status}</td>
                     <td>
                       {record.review_level
-                        ? `${reviewLabel(record.review_level)} (${record.review_score ?? "—"})`
-                        : "—"}
+                        ? `${reviewLabel(record.review_level)} (${record.review_score ?? "â€”"})`
+                        : "â€”"}
                     </td>
                     <td>{formatDate(record.created_at)}</td>
                   </tr>
@@ -2954,51 +2955,7 @@ function App() {
   /* Page: Face Verification ------------------------------------------- */
 
   function renderFace() {
-    return (
-      <div className="page">
-        <header className="page-head">
-          <div>
-            <span className="eyebrow">FUTURE SCOPE</span>
-            <h1>Face verification &amp; liveness</h1>
-            <p>
-              Not implemented in this installation. The page documents the
-              intended scope so it is not mistaken for a working capability.
-            </p>
-          </div>
-        </header>
-
-        <div className="grid grid-two">
-          <Card title="What is implemented today" subtitle="Document screening only" icon={CheckCircle2}>
-            <ul className="bullet-list">
-              <li>Image validation and preprocessing for uploaded documents.</li>
-              <li>OCR text extraction with structured field parsing.</li>
-              <li>Tampering indicators and an experimental attack indicator.</li>
-              <li>Explainable review-priority triage stored per screening.</li>
-            </ul>
-
-            <Note tone="info" icon={Info}>
-              Face comparison, selfie capture and liveness checks are not part of
-              the current backend or model.
-            </Note>
-          </Card>
-
-          <Card title="Planned capability" subtitle="Requires a separately validated model" icon={ScanFace}>
-            <ul className="bullet-list">
-              <li>Face detection and embedding comparison between document photo and selfie.</li>
-              <li>Passive liveness and presentation-attack detection.</li>
-              <li>Calibrated thresholds with documented false-match rates.</li>
-              <li>Consent, retention and deletion rules for biometric data.</li>
-            </ul>
-
-            <Note tone="warning" icon={AlertTriangle}>
-              No similarity score is displayed here because none is produced.
-              Showing a placeholder score would misrepresent the system's
-              capability.
-            </Note>
-          </Card>
-        </div>
-      </div>
-    );
+    return <FaceVerificationPage />;
   }
 
   /* Page: Profile ------------------------------------------------------ */
@@ -3093,7 +3050,7 @@ function App() {
               <ul className="kv-list">
                 <li>
                   <span>Member since</span>
-                  <strong>{profile.joined || "—"}</strong>
+                  <strong>{profile.joined || "â€”"}</strong>
                 </li>
                 <li>
                   <span>Authentication</span>
@@ -3159,7 +3116,7 @@ function App() {
             <div className="setting-row">
               <div>
                 <strong>Application version</strong>
-                <small>Frontend 1.2.0 · API 1.1.0</small>
+                <small>Frontend 1.2.0 Â· API 1.1.0</small>
               </div>
               <Badge tone="neutral">v1.2.0</Badge>
             </div>
@@ -3316,7 +3273,7 @@ function App() {
             <LogOut size={17} />
             <span>Sign out</span>
           </button>
-          <small>IdentityGuard AI · v1.2.0</small>
+          <small>IdentityGuard AI Â· v1.2.0</small>
         </div>
       </aside>
 
@@ -3389,8 +3346,8 @@ function App() {
         <main className="content" key={page}>{currentPage}</main>
 
         <footer className="page-footer">
-          <span>IdentityGuard AI · AI-based fake identity and document screening</span>
-          <span>Human review support · not an authenticity verdict</span>
+          <span>IdentityGuard AI Â· AI-based fake identity and document screening</span>
+          <span>Human review support Â· not an authenticity verdict</span>
         </footer>
       </div>
 
@@ -3448,3 +3405,4 @@ function App() {
 }
 
 export default App;
+
