@@ -1,301 +1,428 @@
-# IdentityGuard AI — AI-Based Fake Identity and Document Screening System
+﻿# IdentityGuardAI
 
-CPU-only document screening workbench: FastAPI + SQLite backend, React/Vite
-frontend, and a trained MobileNetV2 exported to ONNX.
+### AI-Powered Identity & Document Screening System
 
-The system extracts document text (Tesseract OCR), measures tampering
-indicators (ELA, noise, blockiness, local anomalies), scores an **experimental**
-attack indicator with the trained model, and combines those outputs into a
-**transparent review-priority triage**.
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![React](https://img.shields.io/badge/React-Frontend-61DAFB?logo=react)
+![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi)
+![OpenCV](https://img.shields.io/badge/OpenCV-Computer%20Vision-5C3EE8?logo=opencv)
+![SQLite](https://img.shields.io/badge/SQLite-Database-003B57?logo=sqlite)
+![Tests](https://img.shields.io/badge/Tests-268%20Passed-brightgreen)
+![Status](https://img.shields.io/badge/Status-Academic%20Prototype-orange)
 
-> **No module in this project issues an authenticity verdict.** Nothing is
-> labelled "genuine" or "forged". Every output is a screening aid that needs a
-> qualified human and the issuing authority's records.
+## Overview
 
----
+IdentityGuardAI is a full-stack AI-assisted identity screening platform
+that combines document forensics, optical character recognition,
+deep learning, facial verification and blink-based liveness detection.
 
-## 1. What works today
+The system is designed to identify potentially suspicious identity
+documents and support human review through explainable screening results.
 
-| Area | Status | Notes |
-|---|---|---|
-| Registration / login / JWT sessions | Working | SQLite-backed, hashed passwords (Argon2), 1-hour tokens |
-| Upload + preprocessing | Working | JPG/PNG, ≤10 MB, orientation, resize, denoise |
-| OCR + field extraction | Working | Requires the Tesseract binary; returns structured fields + confidence |
-| Tampering indicators | Working | ELA, noise, blockiness, edge/saturation, local anomaly regions |
-| Experimental attack indicator | Working | MobileNetV2 → ONNX Runtime, threshold 0.764894 |
-| Review-priority triage (decision support) | Working | Transparent rule weights, fully explained, not a model |
-| Results persistence + history + delete | Working | `screenings`, `ocr_results`, `tampering_analyses`, `attack_indicators`, `risk_assessments` |
-| Dashboard statistics | Working | Computed from stored rows, never hardcoded |
-| Record preview | Working | The uploaded original is kept per document row and served from `/api/v1/screenings/<id>/document`, so a record always previews its own file |
-| Screening results page | Working | Preview, OCR fields, tampering, model score, module statuses |
-| Reports | Working | Printable screening report + CSV summary from persisted records |
-| Sample-document gallery | Working | Five synthetic cards, served inline by the backend |
-| Face verification / liveness | **Future scope** | No model, no endpoint, no score |
-| Document authenticity scoring | **Not attempted** | Requires an issuer database and a validated decision system |
+Developed as a collaborative university mini-project, IdentityGuardAI
+is being maintained and extended as a personal engineering portfolio project.
 
----
+> Project status: Functional academic prototype under development.
+> Not intended for production identity verification or automated
+> authenticity decisions.
 
-## 2. Windows 11 setup (Command Prompt)
+## Key Features
 
-Prerequisites:
+| Module | Implementation |
+|---|---|
+| Authentication | JWT sessions and Argon2 password hashing |
+| Image preprocessing | OpenCV and Pillow |
+| OCR | Tesseract text extraction and field confidence |
+| Document forensics | ELA, noise, edge and compression analysis |
+| Attack detection | MobileNetV2 with ONNX Runtime |
+| Risk assessment | Explainable rule-based review priority |
+| Face detection | YuNet |
+| Facial verification | SFace embeddings and cosine similarity |
+| Liveness screening | MediaPipe and Eye Aspect Ratio |
+| Webcam recording | Browser MediaRecorder API |
+| Database persistence | SQLite and SQLAlchemy |
+| Dashboard | Database-driven screening statistics |
+| Reports | Printable reports and CSV export |
 
-1. **Python 3.11 or 3.12** (64-bit) — tick *Add python.exe to PATH*.
-2. **Node.js 20+**.
-3. **Tesseract OCR** — the UB Mannheim build, default path
-   `C:\Program Files\Tesseract-OCR\tesseract.exe`. The backend auto-detects it;
-   otherwise set `TESSERACT_CMD` (see §7).
+## System Architecture
 
-```cmd
-cd /d C:\Users\<you>\IdentityGuardAI
-py -3 -m venv .venv
-call .venv\Scripts\activate.bat
-python -m pip install --upgrade pip
-pip install -r backend\requirements.txt
-pip install pytest
+```mermaid
+flowchart TD
+    U[User] --> R[React Frontend]
+    R --> A[FastAPI Backend]
+    A --> J[JWT Authentication]
+    A --> D[Document Screening]
+    A --> F[Biometric Verification]
+    D --> P[Image Preprocessing]
+    P --> O[Tesseract OCR]
+    P --> T[Document Forensics]
+    P --> M[MobileNetV2 ONNX]
+    O --> S[Review Priority]
+    T --> S
+    M --> S
+    F --> L[MediaPipe Blink Detection]
+    L --> Y[YuNet Face Detection]
+    Y --> E[SFace Embeddings]
+    E --> C[Cosine Similarity]
+    S --> DB[(SQLite Database)]
+    C --> DB
+    DB --> R
 ```
 
-Create `backend\.env` with a 32+ character secret (the app refuses to start
-without it):
+## Technical Implementation
 
-```cmd
-powershell -NoProfile -Command "'JWT_SECRET=' + [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')" > backend\.env
-type backend\.env
+### Document Screening
+
+- Image validation and preprocessing.
+- Structured text extraction using Tesseract OCR.
+- Error Level Analysis and image forensic indicators.
+- Experimental face-text manipulation detection using MobileNetV2.
+- Transparent rule-based review priority scoring.
+
+### Facial Verification
+
+The face verification pipeline detects a single face in each input,
+aligns facial regions, extracts SFace embeddings and calculates
+cosine similarity.
+
+```text
+Document image + Video frame
+           |
+     YuNet detection
+           |
+    Face alignment
+           |
+    SFace embeddings
+           |
+    Cosine similarity
+           |
+      Manual review
 ```
 
-Install and start the frontend:
+Similarity is reported as a mathematical score, not a probability
+of identity.
 
-```cmd
-cd /d C:\Users\<you>\IdentityGuardAI\frontend
-npm install
-npm run dev
+### Blink-Based Liveness Screening
+
+MediaPipe facial landmarks are used to calculate Eye Aspect Ratio (EAR).
+
+The custom blink detection algorithm tracks open, closed and reopened
+eye states. Two completed blinks are required before extracting a
+comparison frame.
+
+The frontend supports both uploaded videos and direct webcam recording.
+
+### Backend Engineering
+
+- Authenticated REST APIs using FastAPI.
+- Multipart image and video uploads.
+- User-specific document and screening records.
+- Database-backed verification result persistence.
+- Input validation and error handling.
+- Separate Python environments to isolate conflicting dependencies.
+
+## Technology Stack
+
+| Layer | Technologies |
+|---|---|
+| Frontend | React, JavaScript, CSS, Vite |
+| Backend | Python, FastAPI, Uvicorn |
+| Computer Vision | OpenCV, Pillow, NumPy |
+| Machine Learning | MobileNetV2, ONNX Runtime |
+| Biometrics | YuNet, SFace, MediaPipe |
+| OCR | Tesseract |
+| Database | SQLite, SQLAlchemy |
+| Security | JWT, Argon2 |
+| Testing | Pytest, ESLint |
+| Version Control | Git, GitHub |
+
+## My Contributions
+
+**Komal - AI/ML and Full-Stack Integration**
+
+- Implemented YuNet-based face detection.
+- Integrated SFace facial feature extraction.
+- Developed cosine similarity comparison.
+- Implemented EAR-based blink detection.
+- Integrated MediaPipe facial landmark processing.
+- Developed authenticated face verification and liveness APIs.
+- Implemented browser-based webcam recording.
+- Connected biometric verification with existing screening records.
+- Developed the face verification frontend.
+- Resolved dependency conflicts and video decoding issues.
+- Performed automated testing, debugging and documentation.
+
+## Engineering Challenges
+
+### OpenCV Dependency Conflict
+
+The main backend and MediaPipe required conflicting OpenCV packages.
+
+Solution: isolated MediaPipe processing in a separate Python virtual
+environment and connected it to the backend through subprocess execution.
+
+### Browser Video Compatibility
+
+Browser-generated WebM recordings produced unsupported frame-rate
+metadata during OpenCV processing.
+
+Solution: prioritized MP4 recording on compatible browsers while
+retaining WebM as a fallback.
+
+### Reliable Failure Handling
+
+Missing faces, invalid files and incomplete blink challenges must not
+produce misleading verification results.
+
+Solution: implemented explicit unavailable states, input validation
+and manual-review outcomes.
+
+## Installation
+
+### Prerequisites
+
+- Python 3.11
+- Node.js 22 LTS recommended
+- Tesseract OCR
+- Git
+- Webcam for direct recording
+
+### 1. Clone the repository
+
+```powershell
+git clone https://github.com/komal12942/IdentityGuardAI.git
+cd IdentityGuardAI
 ```
 
----
+### 2. Set up the backend
 
-## 3. Running the application
+```powershell
+py -3.11 -m venv .venv
 
-Three terminals, left open:
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
 
-```cmd
-:: 1) backend
-cd /d C:\Users\<you>\IdentityGuardAI\backend
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+
+.\.venv\Scripts\python.exe -m pip install pytest
+```
+
+### 3. Set up the liveness environment
+
+```powershell
+py -3.11 -m venv .venv-liveness
+
+.\.venv-liveness\Scripts\python.exe -m pip install -r backend\requirements-liveness.txt
+```
+
+### 4. Configure environment variables
+
+Create a local JWT secret if the environment file does not exist:
+
+```powershell
+if (-not (Test-Path backend\.env)) {
+    $secret = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+    "JWT_SECRET=$secret" | Set-Content backend\.env -Encoding ASCII
+}
+```
+
+Never commit the actual environment file.
+
+### 5. Start the backend
+
+```powershell
+cd backend
+
 ..\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
 ```
 
-```cmd
-:: 2) frontend
-cd /d C:\Users\<you>\IdentityGuardAI\frontend
+### 6. Start the frontend
+
+Open a second terminal from the repository root:
+
+```powershell
+cd frontend
+npm ci
 npm run dev
 ```
 
-```cmd
-:: 3) checks
-curl.exe -s http://127.0.0.1:8000/health
-```
+Application: http://localhost:5173
 
-Open <http://localhost:5173>, create an account, sign in.
-The API docs are at <http://127.0.0.1:8000/docs>.
+API documentation: http://localhost:8000/docs
 
-On first start the backend creates `backend\identityguard.db` and every table
-(including `attack_indicators` and `risk_assessments`). No migration is needed.
+The current setup is intended for local Windows development.
+A public hosted demonstration is not yet available.
 
-The ONNX model is loaded from
-`ml_outputs\checkpoints\baseline_mobilenetv2_224\model.onnx` by default
-(resolved from the repository root). Override with `ML_MODEL_PATH` in
-`backend\.env`; a missing model never breaks screening — it degrades to
-`attack_indicator.status = unavailable` and adds a remark.
+## API Highlights
 
----
+| Method | Endpoint |
+|---|---|
+| POST | /auth/register |
+| POST | /auth/login |
+| GET | /auth/me |
+| POST | /api/v1/screenings |
+| GET | /api/v1/screenings |
+| GET | /api/v1/screenings/stats |
+| POST | /api/v1/face/verify |
+| POST | /api/v1/liveness/check |
+| POST | /api/v1/liveness/verify-identity |
+| POST | /api/v1/liveness/screenings/{id}/verify |
 
-## 4. Verifying a real screening end to end
+## Testing and Results
 
-```cmd
-cd /d C:\Users\<you>\IdentityGuardAI
-curl.exe -s -X POST http://127.0.0.1:8000/auth/register -H "Content-Type: application/json" -d "{\"full_name\":\"Demo Operator\",\"email\":\"demo@example.com\",\"password\":\"Password123!\"}"
+Latest recorded local test run: December 2, 2026.
 
-curl.exe -s -X POST http://127.0.0.1:8000/auth/login -H "Content-Type: application/json" -d "{\"email\":\"demo@example.com\",\"password\":\"Password123!\"}" > login.json
+| Test | Result |
+|---|---|
+| Backend automated tests | 268 passed |
+| Failed tests | 0 |
+| Skipped tests | 1 |
+| Frontend production build | Passed |
+| ESLint errors | 0 |
+| ESLint warnings | 1 |
+| Webcam blink challenge | 2/2 detected |
+| Verification database saving | Confirmed |
 
-for /f "usebackq delims=" %T in (`powershell -NoProfile -Command "(Get-Content login.json -Raw | ConvertFrom-Json).access_token"`) do set TOKEN=%T
+### Run the tests
 
-curl.exe -s -X POST http://127.0.0.1:8000/api/v1/screenings -H "Authorization: Bearer %TOKEN%" -F "file=@C:\Users\<you>\IdentityGuardAI\sample_documents\synthetic_id_clean.jpg;type=image/jpeg" -F "document_type=Identity Document" > screening.json
-
-powershell -NoProfile -Command "$r = Get-Content screening.json -Raw | ConvertFrom-Json; $r | Select-Object id,status,result,risk_score | Format-List; $r.attack_indicator | Format-List status,score,threshold,above_threshold; $r.risk_assessment | Select-Object level,score,label,recommendation | Format-List"
-```
-
-What you should see (values vary slightly by machine):
-
-- `status` — `Completed` when Tesseract is installed (otherwise `Failed`, with
-  an OCR remark; the other modules still run and are saved).
-- `risk_score` — always `NULL`: the AI modules never write the official score.
-- `attack_indicator` — `status: ok`, `score` between 0 and 1,
-  `threshold: 0.764894`, `above_threshold: true/false`.
-- `risk_assessment` — `level` `low` / `medium` / `high`, an integer score, the
-  per-module contributions and the recommendation.
-
-On the reference synthetic clean card in this workspace the model scored
-`0.1399` (below threshold) and the triage returned `medium (55)` because the
-tampering module flagged potential anomalies and OCR was unavailable in the
-Linux test sandbox — exactly the kind of explainable output the panel shows.
-
-History, statistics and deletion:
-
-```cmd
-curl.exe -s http://127.0.0.1:8000/api/v1/screenings -H "Authorization: Bearer %TOKEN%"
-curl.exe -s http://127.0.0.1:8000/api/v1/screenings/stats -H "Authorization: Bearer %TOKEN%"
-curl.exe -s -X DELETE http://127.0.0.1:8000/api/v1/screenings/1 -H "Authorization: Bearer %TOKEN%"
-```
-
-Sample collection (public, read-only, synthetic only):
-
-```cmd
-curl.exe -s http://127.0.0.1:8000/api/v1/samples
-curl.exe -s -o sample.jpg http://127.0.0.1:8000/api/v1/samples/synthetic_id_clean.jpg
-```
-
----
-
-## 5. Verifying the frontend visually
-
-1. Both servers running, browser at <http://localhost:5173>. The frontend calls
-   the API through Vite's same-origin proxy (`/api`, `/auth`, `/api/v1/health`
-   → `127.0.0.1:8000`), so no host or port is hardcoded in the client.
-2. Sign in (or register). The dashboard shows four cards computed from your own
-   records: total screenings, completed screenings, documents awaiting human
-   review (medium + high priority) and potential tampering anomalies. Every
-   value is a database query — all zero on a fresh account is real data.
-3. **Document Screening** → drop a file, or pick a card under *Synthetic sample
-   documents* → **Use this sample** → choose a document type → **Start
-   screening**.
-4. The workflow opens **Screening Results**: status, review priority, tampering
-   assessment and attack-indicator badges; the document preview (for samples and
-   files selected in this session); module status rows; the 0–100 review gauge;
-   tampering evidence; extracted fields with per-field confidence; and the
-   experimental attack-indicator score, threshold, sensitivity 28.1% /
-   specificity 95.8%.
-5. **Fraud & Risk Intelligence** shows the priority distribution, level
-   thresholds and the published rule weights, plus the selected screening's
-   component breakdown and the recommendation.
-6. **Screening History** lists persisted records with search, status and review
-   filters. **Open** re-reads the detail from SQLite; the trash button asks for
-   confirmation and deletes the record with its child rows.
-7. **Reports** builds a printable report from a stored screening (or exports the
-   summary as CSV) using only persisted data. `Ctrl+P` hides the navigation and
-   prints the report sheet.
-8. Narrow the window to tablet/mobile width — the sidebar becomes a drawer, the
-   panels stack and the tables scroll horizontally.
-
----
-
-## 6. Tests
-
-```cmd
-cd /d C:\Users\<you>\IdentityGuardAI\backend
+```powershell
+cd backend
 ..\.venv\Scripts\python.exe -m pytest tests -q
 
-cd /d C:\Users\<you>\IdentityGuardAI\frontend
-npm run lint
+cd ..\frontend
 npm run build
+npm run lint
 ```
 
-Results from this workspace (Linux, CPU only, Tesseract 5.4.1):
+### Experimental Model Evaluation
 
-- `243 passed` — includes the real-Tesseract tests, the sample-document
-  regression suite (`tests/test_sample_documents.py`) and the record-preview
-  suite (`tests/test_document_preview.py`). On a machine without the Tesseract
-  binary the OCR-dependent tests skip automatically.
-- `npm run lint` — clean (one exhaustive-deps warning in the session-restore
-  effect; no errors).
-- `npm run build` — succeeds (≈325 kB JS, ≈37 kB CSS).
-- Live API smoke test against a running server passed: register → login →
-  sample list → screening (real ONNX model) → history → stats → detail →
-  delete → 404.
+MobileNetV2 was evaluated on one internal split of the
+face-text manipulation family.
 
-See [documentation/TESTING.md](documentation/TESTING.md) for the full picture,
-including what is *not* covered.
-
----
-
-## 7. Troubleshooting
-
-| Symptom | Fix |
+| Metric | Value |
 |---|---|
-| `RuntimeError: JWT_SECRET is missing or too short` | Create `backend\.env` (§2) |
-| `OCR failed: Tesseract executable was not found` | Install Tesseract, or `set TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe` |
-| `attack_indicator.status = unavailable` / "ONNX Runtime is not installed" | `pip install onnxruntime` in `.venv`, restart |
-| "model not found at …" | Keep `ml_outputs\...\model.onnx`, or set `ML_MODEL_PATH` |
-| Frontend: "Cannot connect to backend" | Start the backend on port 8000; the Vite proxy (`vite.config.js`) forwards to it |
-| API on another host/port | Set `VITE_BACKEND_ORIGIN` (proxy target) or `VITE_API_URL` (absolute API base) before `npm run dev` |
-| "API offline" pill | `curl.exe -s http://127.0.0.1:8000/api/v1/health` — the pill reads that endpoint |
-| Sample previews blank | Backend must be running; images are served through the same proxy at `/api/v1/samples/<file>` |
-| Port 8000 busy | `netstat -ano \| findstr :8000`, then `taskkill /PID <pid> /F` |
-| `%TOKEN%` prints literally | In a `.bat` file use `%%T` |
-| Sample gallery empty | Run `python backend\scripts\make_sample_documents.py` |
+| Sensitivity | 28.13% |
+| Specificity | 95.83% |
+| Precision | 93.10% |
+| ROC-AUC | 0.738 |
+| PR-AUC | 0.857 |
+| Validation threshold | 0.764894 |
 
----
+These metrics apply only to the experimental attack indicator,
+not the complete identity screening system.
 
-## 8. Project layout
+The model misses most manipulations at the selected threshold.
+Automated software test results are not AI accuracy measurements.
 
+## Repository Structure
+
+```text
+IdentityGuardAI/
+|
+|-- backend/
+|   |-- app/
+|   |   |-- ai_modules/
+|   |   |-- database/
+|   |   |-- routes/
+|   |   |-- services/
+|   |   |-- auth.py
+|   |   |-- main.py
+|   |-- tests/
+|   |-- scripts/
+|   |-- requirements.txt
+|   |-- requirements-liveness.txt
+|
+|-- frontend/
+|   |-- src/
+|   |   |-- components/
+|   |   |-- App.jsx
+|   |   |-- authApi.js
+|
+|-- ml/
+|-- ml_outputs/
+|-- sample_documents/
+|-- documentation/
+|-- FACE_VERIFICATION.md
+|-- WINDOWS_SETUP.md
+|-- README.md
 ```
-backend/
-  app/
-    ai_modules/       preprocessing, ocr, tampering, attack_indicator, decision_support
-    database/         models, crud, analytics, connection, init_db
-    routes/           screening, tampering, samples
-    services/         screening_service (the workflow)
-    auth.py, main.py
-  scripts/            make_sample_documents.py
-  tests/              pytest suite (243 tests)
-  uploads/            stored originals, one folder per user/document (gitignored)
-  sample_id.jpg       legacy single sample used by tests
-frontend/
-  src/App.jsx         workspace shell and pages
-  src/components/     SampleGallery, ScreeningFindings, ReviewPriorityCard
-  src/authApi.js      typed-ish API client (fetch)
-ml/
-  identityguard_ml/   manifest, split, checks, training, preprocessing
-  scripts/            build_manifest, freeze_split, train_baseline, export_onnx
-ml_outputs/           checkpoint, ONNX export, manifests, splits, reports (gitignored)
-sample_documents/     five synthetic cards + samples.json (served by the API)
-documentation/        architecture, dataset/model, API, testing, limits, demo
-```
 
----
+## Current Limitations
 
-## 9. Documentation index
+- Facial similarity thresholds have not been validated.
+- Blink detection does not guarantee genuine liveness.
+- Replay and deepfake resistance are not established.
+- The attack classifier has limited detection sensitivity.
+- Document authenticity cannot be established without issuer records.
+- Review priority is heuristic, not a calibrated fraud probability.
+- Biometric verification requires manual review.
+- Saved verification history and complete webcam comparison require
+  additional end-to-end validation.
+- The application has not undergone a production security audit.
 
-| Document | Contents |
-|---|---|
-| [documentation/ARCHITECTURE.md](documentation/ARCHITECTURE.md) | Components, request flow, data model, design decisions |
-| [documentation/DATASET_AND_MODEL.md](documentation/DATASET_AND_MODEL.md) | FantasyID protocol, split, training, ONNX export, validation metrics |
-| [documentation/API.md](documentation/API.md) | Every endpoint, payloads, status codes, curl examples |
-| [documentation/TESTING.md](documentation/TESTING.md) | Test inventory, results, gaps |
-| [documentation/LIMITATIONS_AND_FUTURE_SCOPE.md](documentation/LIMITATIONS_AND_FUTURE_SCOPE.md) | What is not proven, and what comes next |
-| [documentation/DEMO_GUIDE.md](documentation/DEMO_GUIDE.md) | A 7-minute live demonstration script |
+## Development Roadmap
 
----
+- [x] Document preprocessing and OCR
+- [x] Document tampering analysis
+- [x] Experimental deep learning attack indicator
+- [x] Face detection and facial similarity
+- [x] Blink-based liveness screening
+- [x] Direct webcam recording
+- [x] Authenticated verification APIs
+- [x] Database-backed verification results
+- [x] Automated backend testing
+- [ ] Validate facial similarity thresholds
+- [ ] Improve attack detection sensitivity
+- [ ] Advanced presentation attack detection
+- [ ] Randomized liveness challenges
+- [ ] Comprehensive integration testing
+- [ ] GitHub Actions CI pipeline
+- [ ] Docker containerization
+- [ ] PostgreSQL migration
+- [ ] Cloud deployment
+- [ ] Production privacy and security improvements
 
-## 10. Honest limitations
+## Documentation
 
-- The attack indicator was validated on **one internal split of one
-  manipulation family** (face-text edits): sensitivity **28.1%**, specificity
-  **95.8%**, ROC-AUC 0.738, PR-AUC 0.857 at threshold 0.764894. It misses
-  roughly seven of ten manipulations.
-- No ground truth is available for the demo cards, and none is claimed.
-- The review priority is a fixed-weight heuristic, not a calibrated model.
-- The FantasyID dataset is **not** redistributed in this repository; only
-  manifests and derived artefacts are kept under `ml_outputs/`.
-- Local anomaly regions are compared within local edge-density strata, so
-  ordinary printed text is no longer reported as an anomaly (the clean sample
-  returns no regions). A heavily compressed phone capture still yields a few
-  low-score regions, and the synthetic tone/blur edit in
-  `synthetic_id_edited.jpg` is not localised by that statistic. Nothing here is
-  a validated accuracy figure: there is no labelled evaluation set for the
-  tampering module.
-- OCR field mapping is label-driven with a one-character tolerance inside long
-  labels; a field whose label is unreadable stays missing instead of being
-  guessed.
-- Camera capture works in the browser, but there is no face-matching or
-  liveness module behind it.
+- [Face Verification and Liveness](FACE_VERIFICATION.md)
+- [System Architecture](documentation/ARCHITECTURE.md)
+- [Dataset and Model](documentation/DATASET_AND_MODEL.md)
+- [API Documentation](documentation/API.md)
+- [Testing Documentation](documentation/TESTING.md)
+- [Limitations and Future Scope](documentation/LIMITATIONS_AND_FUTURE_SCOPE.md)
+- [Demo Guide](documentation/DEMO_GUIDE.md)
 
-## Face Verification and Liveness
-See [Face Verification Documentation](FACE_VERIFICATION.md).
+Some original documentation describes earlier development milestones.
+This README reflects the latest implemented features and recorded tests.
+
+## Contributors
+
+This project was originally developed collaboratively as a university
+mini-project.
+
+- **Komal** - Face verification, liveness detection, biometric APIs,
+  webcam integration, testing and portfolio maintenance.
+- **Riddhima Pandey** - Document screening, OCR, tampering analysis,
+  machine learning, authentication, database foundation and initial
+  frontend development.
+
+Original collaborative repository:
+https://github.com/aikohacks/FakeIdentityScreening
+
+The original development history and team contributions are preserved.
+
+## Model Credits
+
+- YuNet and SFace: OpenCV Zoo
+- Face Landmarker: Google MediaPipe
+- MobileNetV2: Experimental project-trained attack indicator
+- FantasyID: Dataset used in the original model development protocol
+
+Third-party model and dataset redistribution terms are subject to review.
+The original dataset is not included.
+
+## Disclaimer
+
+IdentityGuardAI is an educational research prototype. It does not
+certify document authenticity, establish identity or guarantee fraud
+detection. Use synthetic or appropriately authorized test data only.
+
