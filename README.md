@@ -1,4 +1,4 @@
-﻿# IdentityGuardAI
+# IdentityGuardAI
 
 ### AI-Powered Identity & Document Screening System
 
@@ -25,6 +25,8 @@ is being maintained and extended as a personal engineering portfolio project.
 > Project status: Functional academic prototype under development.
 > Not intended for production identity verification or automated
 > authenticity decisions.
+
+## Application Screenshots
 
 ## Key Features
 
